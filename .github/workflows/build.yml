@@ -1,0 +1,95 @@
+name: build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Install
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]" pyinstaller
+          python -m playwright install chromium
+
+      - name: Build the test copy of the site form
+        working-directory: tests/mock_site
+        run: |
+          npm install --no-audit --no-fund
+          npm run build
+
+      - name: Lint
+        run: |
+          ruff check .
+          ruff format --check .
+
+      - name: Tests
+        run: pytest -q
+
+      - name: Build the program
+        run: >
+          pyinstaller run.py --name MXIK-ariza --noconsole --noconfirm --clean
+          --icon installer/mxik-ariza.ico
+          --paths src
+          --collect-all playwright
+          --collect-all pymupdf
+          --collect-data mxik_ariza
+
+      - name: Smoke test of the built program
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "dist/MXIK-ariza/MXIK-ariza.exe")) { throw "exe is missing" }
+          $driver = Get-ChildItem -Recurse "dist/MXIK-ariza" -Filter "node.exe" | Select-Object -First 1
+          if (-not $driver) { throw "the browser driver was not bundled" }
+          $panel = Get-ChildItem -Recurse "dist/MXIK-ariza" -Filter "panel.html" | Select-Object -First 1
+          if (-not $panel) { throw "panel.html was not bundled" }
+          $run = Start-Process -FilePath "dist/MXIK-ariza/MXIK-ariza.exe" -ArgumentList "--selftest" -Wait -PassThru
+          if ($run.ExitCode -ne 0) { throw "the built program failed its self-test (exit $($run.ExitCode))" }
+
+      - name: Build the installer
+        id: installer
+        shell: pwsh
+        run: |
+          $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress }
+          $version = (python -c "import mxik_ariza; print(mxik_ariza.__version__)")
+          & $iscc "/DAppVersion=$version" installer\mxik-ariza.iss
+          if ($LASTEXITCODE -ne 0) { throw "installer build failed" }
+          "version=$version" >> $env:GITHUB_OUTPUT
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MXIK-ariza-setup
+          path: dist/MXIK-ariza-setup.exe
+          if-no-files-found: error
+
+      # Every build of main refreshes the release for the current version, so the
+      # newest installer is always on the repository's Releases page.
+      - name: Publish the installer
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ steps.installer.outputs.version }}
+          name: MXIK ariza ${{ steps.installer.outputs.version }}
+          body: O'rnatish uchun MXIK-ariza-setup.exe faylini yuklab, ishga tushiring.
+          files: dist/MXIK-ariza-setup.exe
+          make_latest: true

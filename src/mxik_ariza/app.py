@@ -1,0 +1,402 @@
+"""The program's brain: runs the three steps and keeps the state shown in the panel.
+
+Threads: the panel's HTTP server calls snapshot() and post() from its own threads;
+everything that touches the browser runs on the main thread inside loop()/handle().
+"""
+
+import csv
+import io
+import logging
+import queue
+import threading
+import time
+from dataclasses import asdict
+from datetime import datetime
+from pathlib import Path
+
+from playwright.sync_api import Error as PlaywrightError
+
+from . import __version__, config
+from .catalog import CatalogError, fetch_catalog, fetch_extra
+from .checker import CheckResult, Status, check_rows
+from .filler import CodeExists, FormError, NotLoggedIn, TasnifForm, form_values
+from .i18n import set_language, tr
+from .journal import Journal
+from .sheet import SheetError, parse_rows, read_csv
+from .tasnif import TasnifError, find_code_by_gtin
+
+log = logging.getLogger(__name__)
+MAX_CSV_BYTES = 5_000_000
+
+
+class App:
+    def __init__(self, base_dir: Path):
+        self.dir = Path(base_dir)
+        self.settings = config.load(self.dir / "config.json")
+        set_language(self.settings.lang)
+        self.journal = Journal(self.dir / "journal.jsonl")
+        self.results: list[CheckResult] = []
+        self.commands: queue.Queue = queue.Queue()
+        self.stop_flag = threading.Event()
+        self.quit_flag = threading.Event()
+        self.on_tick = lambda: None  # test hook, called while waiting for the user
+        self._lock = threading.Lock()
+        self._state = {
+            "busy": False,
+            "message": "",
+            "error": "",
+            "current": "",
+            "logged_in": False,
+            "checked_at": "",
+        }
+        self.context = None
+        self.site_page = None
+        self.panel_page = None
+        self.form: TasnifForm | None = None
+        self._sheet_page = None
+        self._last_idle = 0.0
+
+    # ---- called from the panel server threads -------------------------------
+
+    def snapshot(self) -> dict:
+        with self._lock:
+            state = dict(self._state)
+            results = list(self.results)
+            settings = self.settings
+        sent, codes = self.journal.sent(), self.journal.codes()
+        names = {e["gtin"]: e.get("name", "") for e in self.journal.entries() if e.get("gtin")}
+        history = [
+            {
+                "gtin": g,
+                "name": names.get(g, ""),
+                "sent_at": sent.get(g, {}).get("at", ""),
+                "code": codes.get(g, ""),
+            }
+            for g in dict.fromkeys([*sent, *codes])
+        ]
+        return {
+            **state,
+            "version": __version__,
+            "lang": settings.lang,
+            "settings": asdict(settings),
+            "settings_problems": settings.problems(),
+            "rows": [
+                {
+                    "row_no": r.row.row_no,
+                    "name": r.row.name,
+                    "gtin": r.row.gtin,
+                    "ru_number": r.row.ru_number,
+                    "status": r.status.value,
+                    "reasons": r.reasons,
+                    "catalog_text": r.catalog_text,
+                    "pages": r.pages,
+                    "code": r.code,
+                    "sent_at": r.sent_at,
+                    "ru_pdf": Path(r.ru_pdf).name if r.ru_pdf else "",
+                }
+                for r in results
+            ],
+            "history": history,
+        }
+
+    def post(self, cmd: dict) -> None:
+        if cmd.get("cmd") == "stop":
+            self.stop_flag.set()
+        else:
+            self.commands.put(cmd)
+
+    # ---- main thread ----------------------------------------------------------
+
+    def attach(self, context, site_page, panel_page=None) -> None:
+        self.context, self.site_page, self.panel_page = context, site_page, panel_page
+        self.form = TasnifForm(site_page, self.settings.site)
+
+    def _ensure_site_page(self) -> None:
+        """Reopen the site window if the user closed it."""
+        if self.site_page is None or self.site_page.is_closed():
+            self.site_page = self.context.new_page()
+            self.form = TasnifForm(self.site_page, self.settings.site)
+
+    def _set(self, **changes) -> None:
+        with self._lock:
+            self._state.update(changes)
+
+    def loop(self) -> None:
+        while not self.quit_flag.is_set():
+            try:
+                cmd = self.commands.get(timeout=0.3)
+            except queue.Empty:
+                self._idle()
+                continue
+            self.handle(cmd)
+
+    def _idle(self) -> None:
+        if time.monotonic() - self._last_idle < 1.5:
+            return
+        self._last_idle = time.monotonic()
+        try:
+            # Closing the panel window closes the program; closing only the site window does not.
+            panel_closed = self.panel_page is not None and self.panel_page.is_closed()
+            if self.context is not None and (panel_closed or not self.context.pages):
+                self.quit_flag.set()
+                return
+            self._set(logged_in=bool(self.form and self.form.is_logged_in()))
+        except PlaywrightError:
+            self.quit_flag.set()  # the browser window was closed
+
+    def handle(self, cmd: dict) -> None:
+        name = cmd.get("cmd")
+        actions = {
+            "check": self._check,
+            "apply": self._apply,
+            "codes": self._codes,
+            "save_settings": self._save_settings,
+            "upload_csv": self._upload_csv,
+        }
+        action = actions.get(name)
+        if not action:
+            return
+        self.stop_flag.clear()
+        self._set(busy=True, error="")
+        try:
+            action(cmd)
+        except (SheetError, CatalogError, FormError, TasnifError) as e:
+            self._set(error=str(e), message="")
+        except PlaywrightError as e:
+            log.exception("browser error in %s", name)
+            self._set(error=tr("Brauzer xatosi: {error}", error=e.message.splitlines()[0]), message="")
+        except Exception as e:  # keep the program alive; details go to the log file
+            log.exception("unexpected error in %s", name)
+            self._set(error=tr("Kutilmagan xato: {error}", error=e), message="")
+        finally:
+            self._set(busy=False, current="")
+
+    # ---- settings ---------------------------------------------------------------
+
+    def _save_settings(self, cmd: dict) -> None:
+        settings = config.update(self.settings, cmd.get("settings") or {})
+        config.save(self.dir / "config.json", settings)
+        with self._lock:
+            self.settings = settings
+        set_language(settings.lang)
+        if self.form:
+            self.form.site = settings.site.rstrip("/")
+        self._set(message=tr("Sozlamalar saqlandi."))
+
+    def _upload_csv(self, cmd: dict) -> None:
+        text = cmd.get("text")
+        if not isinstance(text, str) or not text.strip():
+            raise SheetError(tr("CSV fayl bo'sh."))
+        if len(text.encode("utf-8")) > MAX_CSV_BYTES:
+            raise SheetError(tr("CSV fayl juda katta."))
+        parse_rows(list(csv.reader(io.StringIO(text))))  # refuse a file that is not the sheet
+        path = self.dir / "sheet.csv"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8", newline="")
+        self._save_settings({"settings": {"sheet_mode": "file", "csv_path": str(path)}})
+        self._set(message=tr("CSV fayl qabul qilindi. Endi «Tekshirish»ni bosing."))
+
+    # ---- step 1: check ------------------------------------------------------------
+
+    def _sheet_values(self) -> list[list[str]]:
+        s = self.settings
+        if s.sheet_mode == "file":
+            return read_csv(Path(s.csv_path))
+        base = f"https://docs.google.com/spreadsheets/d/{s.spreadsheet_id}"
+        url = f"{base}/export?format=csv" + (f"&gid={s.sheet_gid}" if s.sheet_gid else "")
+        try:
+            resp = self.context.request.get(url, timeout=30000)
+            is_csv = resp.ok and "text/csv" in (resp.headers.get("content-type") or "")
+            text = resp.text() if is_csv else ""
+        except PlaywrightError as e:
+            raise SheetError(tr("Google jadval yuklanmadi: {error}", error=e.message.splitlines()[0])) from None
+        if not is_csv:
+            self._open_sheet_tab(base + "/edit")
+            raise SheetError(
+                tr(
+                    "Google jadval o'qilmadi. Ochilgan oynada Google hisobingizga kiring va «Tekshirish»ni "
+                    "qayta bosing. Google kirishga ruxsat bermasa, Sozlamalarda CSV faylni tanlang."
+                )
+            )
+        return list(csv.reader(io.StringIO(text)))
+
+    def _open_sheet_tab(self, url: str) -> None:
+        try:
+            if self._sheet_page is None or self._sheet_page.is_closed():
+                self._sheet_page = self.context.new_page()
+            self._sheet_page.goto(url, wait_until="domcontentloaded", timeout=30000)
+            self._sheet_page.bring_to_front()
+        except PlaywrightError:
+            log.exception("could not open the sheet tab")
+
+    def _lookup(self, gtin: str) -> str | None:
+        return find_code_by_gtin(gtin, site=self.settings.site)
+
+    def _check(self, _cmd: dict) -> None:
+        problems = self.settings.problems()
+        if problems:
+            raise SheetError(tr("Avval sozlamalarni to'ldiring: {problems}", problems=" ".join(problems)))
+        self._set(message=tr("Jadval o'qilmoqda…"))
+        rows = parse_rows(self._sheet_values())
+        self._set(message=tr("Katalog yuklanmoqda…"))
+        catalog = fetch_catalog(self.settings.catalog_url)
+        note = ""
+        if self.settings.catalog_extra_url:
+            try:
+                catalog.update(fetch_extra(self.settings.catalog_extra_url))
+            except CatalogError as e:
+                # The check still runs, but the user must know that new barcodes may look missing.
+                note = " " + tr("Katalogga yangi qo'shilgan kodlar o'qilmadi: {error}", error=e)
+        results = check_rows(
+            rows,
+            catalog,
+            Path(self.settings.ru_root),
+            self.dir / "work",
+            self.journal,
+            self._lookup,
+            progress=lambda msg: self._set(message=msg),
+        )
+        with self._lock:
+            self.results = results
+        ready = sum(r.status is Status.READY for r in results)
+        warned = sum(r.status is Status.WARNING for r in results)
+        self._set(
+            checked_at=datetime.now().strftime("%d.%m.%Y %H:%M"),
+            message=tr(
+                "Tekshirildi: {total} qator, {ready} tasi tayyor, {warned} tasi ogohlantirish bilan.",
+                total=len(results),
+                ready=ready,
+                warned=warned,
+            )
+            + note,
+        )
+
+    # ---- step 2: apply --------------------------------------------------------------
+
+    def _should_stop(self) -> bool:
+        self.on_tick()
+        return self.stop_flag.is_set() or self.quit_flag.is_set()
+
+    def _wait_for_login(self) -> bool:
+        self._set(
+            message=tr(
+                "Saytga kirilmagan. Brauzer oynasida tasnif.soliq.uz'ga E-IMZO bilan kiring, dastur o'zi davom etadi."
+            )
+        )
+        try:
+            self.site_page.bring_to_front()
+            if "/sign-in" not in self.site_page.url:
+                self.site_page.goto(self.form.site + "/sign-in", wait_until="domcontentloaded", timeout=60000)
+        except PlaywrightError:
+            pass
+        while not self._should_stop():
+            if self.form.is_logged_in() and "/sign-in" not in self.site_page.url:
+                self._set(logged_in=True)
+                return True
+            self.site_page.wait_for_timeout(700)
+        return False
+
+    def _mark(self, result: CheckResult, status: Status, reasons: list[str] | None = None, **fields) -> None:
+        with self._lock:
+            result.status = status
+            result.reasons = reasons or []
+            for key, value in fields.items():
+                setattr(result, key, value)
+
+    def _apply(self, cmd: dict) -> None:
+        wanted = [str(g) for g in cmd.get("gtins") or []]
+        # A warning row is sent only because the user ticked it; nothing is ticked for them.
+        can_apply = (Status.READY, Status.WARNING)
+        todo = [r for r in self.results if r.row.gtin in wanted and r.status in can_apply]
+        if not todo:
+            raise FormError(tr("Ariza uchun tayyor qator belgilanmagan."))
+        self._ensure_site_page()
+        sent = 0
+        for n, result in enumerate(todo, start=1):
+            if self._should_stop():
+                break
+            row = result.row
+            if row.gtin in self.journal.sent() or not Path(result.image).is_file():
+                self._mark(result, Status.STOPPED, [tr("Qayta tekshirish kerak.")])
+                continue
+            filling = tr("{n}/{total}: {name} — shakl to'ldirilmoqda…", n=n, total=len(todo), name=row.name)
+            self._set(current=row.gtin, message=filling)
+            self.site_page.bring_to_front()
+            try:
+                try:
+                    self.form.open()
+                except NotLoggedIn:
+                    if not self._wait_for_login():
+                        break
+                    self._set(message=filling)
+                    self.form.open()
+                self.form.fill(form_values(row, self.settings, result.image))
+            except CodeExists as e:
+                self._mark(
+                    result,
+                    Status.STOPPED,
+                    [tr("Sayt bu shtrix-kodga kod borligini aytdi: {text}", text=e.text)],
+                )
+                continue
+            except NotLoggedIn:
+                self._mark(result, Status.STOPPED, [tr("Saytga kirib bo'lmadi.")])
+                break
+            except FormError as e:
+                self._mark(result, Status.STOPPED, [str(e)])
+                continue
+
+            waiting = tr(
+                "{n}/{total}: {name} — captchani yozing va «Отправить»ni bosing.",
+                n=n,
+                total=len(todo),
+                name=row.name,
+            )
+            self._set(message=waiting)
+            outcome = self.form.wait_submitted(
+                self._should_stop,
+                lambda text, waiting=waiting: self._set(
+                    message=tr(
+                        "Sayt arizani qabul qilmadi ({text}). Captchani yangilab, qayta urinib ko'ring. {waiting}",
+                        text=text,
+                        waiting=waiting,
+                    )
+                ),
+            )
+            if outcome.sent:
+                self.journal.add_sent(row.gtin, row.name, row.ru_number)
+                self._mark(result, Status.SENT, sent_at=datetime.now().isoformat(timespec="seconds"))
+                sent += 1
+            else:
+                break
+        stopped = tr(" To'xtatildi.") if sent < len(todo) else ""
+        self._set(message=tr("Yuborilgan arizalar: {sent} ta.", sent=sent) + stopped)
+        if self.panel_page is not None:
+            try:
+                self.panel_page.bring_to_front()
+            except PlaywrightError:
+                pass
+
+    # ---- step 3: codes ----------------------------------------------------------------
+
+    def _codes(self, _cmd: dict) -> None:
+        sent, codes = self.journal.sent(), self.journal.codes()
+        waiting = [g for g in sent if g not in codes]
+        found = 0
+        for n, gtin in enumerate(waiting, start=1):
+            if self._should_stop():
+                break
+            self._set(message=tr("Kod qidirilmoqda: {n}/{total}…", n=n, total=len(waiting)))
+            code = self._lookup(gtin)
+            if code:
+                self.journal.add_code(gtin, sent[gtin].get("name", ""), code)
+                found += 1
+                for result in self.results:
+                    if result.row.gtin == gtin:
+                        self._mark(result, Status.HAS_CODE, code=code)
+        self._set(
+            message=tr(
+                "Javob kutayotgan arizalar: {waiting} ta, yangi kod: {found} ta.",
+                waiting=len(waiting),
+                found=found,
+            )
+        )

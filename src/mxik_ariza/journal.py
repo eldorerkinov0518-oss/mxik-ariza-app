@@ -1,0 +1,61 @@
+"""Local log of sent applications and received codes (one JSON object per line).
+
+The journal is what stops a second application for the same barcode, so every
+write is flushed to disk before the program moves on.
+"""
+
+import json
+import os
+import threading
+from datetime import datetime
+from pathlib import Path
+
+SENT = "sent"
+CODE = "code"
+
+
+class Journal:
+    def __init__(self, path: Path):
+        self.path = Path(path)
+        self._lock = threading.Lock()
+
+    def entries(self) -> list[dict]:
+        if not self.path.exists():
+            return []
+        out = []
+        with open(self.path, encoding="utf-8") as f:
+            for line in f:
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    out.append(json.loads(line))
+                except ValueError:
+                    continue  # a half-written last line after a crash; the rest stays usable
+        return out
+
+    def _add(self, record: dict) -> None:
+        record = {"at": datetime.now().isoformat(timespec="seconds"), **record}
+        with self._lock:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            with open(self.path, "a", encoding="utf-8") as f:
+                f.write(json.dumps(record, ensure_ascii=False) + "\n")
+                f.flush()
+                os.fsync(f.fileno())
+
+    def add_sent(self, gtin: str, name: str, ru_number: str) -> None:
+        self._add({"event": SENT, "gtin": gtin, "name": name, "ru_number": ru_number})
+
+    def add_code(self, gtin: str, name: str, code: str) -> None:
+        if self.codes().get(gtin) != code:
+            self._add({"event": CODE, "gtin": gtin, "name": name, "code": code})
+
+    def sent(self) -> dict[str, dict]:
+        """Barcode -> the latest 'sent' record."""
+        return {e["gtin"]: e for e in self.entries() if e.get("event") == SENT and e.get("gtin")}
+
+    def codes(self) -> dict[str, str]:
+        """Barcode -> received MXIK code."""
+        return {
+            e["gtin"]: e["code"] for e in self.entries() if e.get("event") == CODE and e.get("gtin") and e.get("code")
+        }

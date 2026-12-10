@@ -1,0 +1,14 @@
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+build/
+dist/
+node_modules/
+tests/mock_site/dist/
+# Real data never goes into the repository
+*.csv
+*.pdf
+config.json
+journal.jsonl
