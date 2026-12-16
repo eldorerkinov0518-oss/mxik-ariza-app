@@ -34,8 +34,8 @@ class Journal:
                     continue  # a half-written last line after a crash; the rest stays usable
         return out
 
-    def _add(self, record: dict) -> None:
-        record = {"at": datetime.now().isoformat(timespec="seconds"), **record}
+    def _add(self, record: dict, at: str = "") -> None:
+        record = {"at": at or datetime.now().isoformat(timespec="seconds"), **record}
         with self._lock:
             self.path.parent.mkdir(parents=True, exist_ok=True)
             with open(self.path, "a", encoding="utf-8") as f:
@@ -43,8 +43,11 @@ class Journal:
                 f.flush()
                 os.fsync(f.fileno())
 
-    def add_sent(self, gtin: str, name: str, ru_number: str) -> None:
-        self._add({"event": SENT, "gtin": gtin, "name": name, "ru_number": ru_number})
+    def add_sent(self, gtin: str, name: str, ru_number: str, at: str = "", source: str = "") -> None:
+        record = {"event": SENT, "gtin": gtin, "name": name, "ru_number": ru_number}
+        if source:
+            record["source"] = source  # "site": sent from another computer, learned from the shared log
+        self._add(record, at)
 
     def add_code(self, gtin: str, name: str, code: str) -> None:
         if self.codes().get(gtin) != code:

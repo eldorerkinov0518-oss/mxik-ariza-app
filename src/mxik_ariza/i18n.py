@@ -67,6 +67,11 @@ RU = {
     "Ochilgan oynada mxik bayan saytiga kiring va «Tekshirish»ni qayta bosing.": "Войдите на сайт mxik bayan в открывшемся окне и снова нажмите «Проверить».",
     "РУ muddati tugagan: {day}.": "Срок РУ истёк: {day}.",
     "Hisob-fakturalarda bu shtrix-kod uchun {code} kodi ishlatilgan. Yangi ariza berishdan oldin tekshiring.": "В счетах-фактурах для этого штрих-кода используется код {code}. Проверьте, прежде чем подавать новую заявку.",
+    # shared application log on the site
+    "Sayt bazasiga ulanib bo'lmadi: {error}": "Не удалось подключиться к базе сайта: {error}",
+    "Sayt bazasi arizalar ro'yxatiga ruxsat bermadi. Admin bazaga qoida qo'shishi kerak.": "База сайта не дала доступа к списку заявок. Администратору нужно добавить правило в базу.",
+    "Shtrix-kod noto'g'ri: {gtin}": "Неверный штрих-код: {gtin}",
+    "Arizalar sayt ro'yxatiga yozilmadi, faqat shu kompyuterda saqlandi.": "Заявки не записались в список на сайте, сохранены только на этом компьютере.",
     # check step
     "Tekshirilmoqda: {name}": "Проверяется: {name}",
     "Shu shtrix-kod {row}-qatorda ham bor, ariza o'sha qator bo'yicha.": "Этот штрих-код есть и в строке {row}, заявка идёт по той строке.",

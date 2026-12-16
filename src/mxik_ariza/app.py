@@ -22,8 +22,9 @@ from .checker import CheckResult, Status, check_rows
 from .filler import CodeExists, FormError, NotLoggedIn, TasnifForm, form_values
 from .i18n import set_language, tr
 from .journal import Journal
+from .shared import SharedError, SharedLog, uid_of
 from .sheet import Row, SheetError, parse_rows, read_csv
-from .site import SIGN_IN_KEYS, NotSignedIn, SiteError, fetch_rows
+from .site import SIGN_IN_KEYS, NotSignedIn, SiteError, TokenCache, fetch_rows
 from .tasnif import TasnifError, find_code_by_gtin
 
 log = logging.getLogger(__name__)
@@ -56,6 +57,8 @@ class App:
         self.form: TasnifForm | None = None
         self._sheet_page = None
         self._mxik_page = None
+        self.shared: SharedLog | None = None  # the site's shared application log (site source only)
+        self._token: TokenCache | None = None
         self._last_idle = 0.0
 
     # ---- called from the panel server threads -------------------------------
@@ -95,11 +98,23 @@ class App:
                     "code": r.code,
                     "sent_at": r.sent_at,
                     "ru_pdf": Path(r.ru_pdf).name if r.ru_pdf else "",
+                    "tnved": r.row.tnved,
+                    "ru_to": r.row.ru_to,
+                    "has_image": bool(r.image),
                 }
                 for r in results
             ],
             "history": history,
         }
+
+    def image_for(self, gtin: str) -> Path | None:
+        """The prepared RU image of a checked row, for the preview in the panel."""
+        with self._lock:
+            for r in self.results:
+                if r.row.gtin == gtin and r.image:
+                    path = Path(r.image)
+                    return path if path.is_file() else None
+        return None
 
     def post(self, cmd: dict) -> None:
         if cmd.get("cmd") == "stop":
@@ -225,8 +240,12 @@ class App:
         try:
             if not refresh:
                 raise NotSignedIn("")
-            return fetch_rows(self.settings.site_url, refresh)
+            if self._token is None or self._token.refresh_token != refresh:
+                self._token = TokenCache(refresh)
+                self.shared = SharedLog(self._token)
+            return fetch_rows(self.settings.site_url, refresh, token=self._token)
         except NotSignedIn:
+            self._token = self.shared = None
             try:
                 self._mxik_page.bring_to_front()
             except PlaywrightError:
@@ -271,6 +290,43 @@ class App:
         except PlaywrightError:
             log.exception("could not open the sheet tab")
 
+    def _pull_shared(self) -> str:
+        """Learn applications sent from other computers, so they are not sent again from here."""
+        if self.shared is None:
+            return ""
+        try:
+            remote = self.shared.all()
+        except SharedError as e:
+            return " " + str(e)
+        sent, codes = self.journal.sent(), self.journal.codes()
+        for gtin, rec in remote.items():
+            if rec.get("sentAt") and gtin not in sent:
+                self.journal.add_sent(
+                    gtin, str(rec.get("name", "")), str(rec.get("ruNo", "")), at=str(rec["sentAt"]), source="site"
+                )
+            if rec.get("code") and gtin not in codes:
+                self.journal.add_code(gtin, str(rec.get("name", "")), str(rec["code"]))
+        return ""
+
+    def _push(self, write) -> bool:
+        """Write to the shared log; True when written or when there is no shared log in use."""
+        if self.shared is None:
+            return True
+        try:
+            write()
+            return True
+        except (SharedError, SiteError):
+            log.warning("shared log write failed", exc_info=True)
+            return False
+
+    def _sent_elsewhere(self, gtin: str) -> dict | None:
+        if self.shared is None:
+            return None
+        try:
+            return self.shared.one(gtin)
+        except SharedError:
+            return None  # the local journal still guards this computer
+
     def _lookup(self, gtin: str) -> str | None:
         return find_code_by_gtin(gtin, site=self.settings.site)
 
@@ -280,6 +336,7 @@ class App:
             raise SheetError(tr("Avval sozlamalarni to'ldiring: {problems}", problems=" ".join(problems)))
         self._set(message=tr("Jadval o'qilmoqda…"))
         rows = self._rows()
+        shared_note = self._pull_shared() if self.settings.sheet_mode == "site" else ""
         self._set(message=tr("Katalog yuklanmoqda…"))
         catalog = fetch_catalog(self.settings.catalog_url)
         note = ""
@@ -310,7 +367,8 @@ class App:
                 ready=ready,
                 warned=warned,
             )
-            + note,
+            + note
+            + shared_note,
         )
 
     # ---- step 2: apply --------------------------------------------------------------
@@ -354,10 +412,16 @@ class App:
             raise FormError(tr("Ariza uchun tayyor qator belgilanmagan."))
         self._ensure_site_page()
         sent = 0
+        shared_failed = False
         for n, result in enumerate(todo, start=1):
             if self._should_stop():
                 break
             row = result.row
+            elsewhere = self._sent_elsewhere(row.gtin)
+            if elsewhere and elsewhere.get("sentAt"):
+                self.journal.add_sent(row.gtin, row.name, row.ru_number, at=str(elsewhere["sentAt"]), source="site")
+                self._mark(result, Status.SENT, sent_at=str(elsewhere["sentAt"]))
+                continue
             if row.gtin in self.journal.sent() or not Path(result.image).is_file():
                 self._mark(result, Status.STOPPED, [tr("Qayta tekshirish kerak.")])
                 continue
@@ -406,12 +470,16 @@ class App:
             )
             if outcome.sent:
                 self.journal.add_sent(row.gtin, row.name, row.ru_number)
+                shared_failed |= not self._push(
+                    lambda r=row: self.shared.mark_sent(r.gtin, r.name, r.ru_number, uid_of(self._token()))
+                )
                 self._mark(result, Status.SENT, sent_at=datetime.now().isoformat(timespec="seconds"))
                 sent += 1
             else:
                 break
         stopped = tr(" To'xtatildi.") if sent < len(todo) else ""
-        self._set(message=tr("Yuborilgan arizalar: {sent} ta.", sent=sent) + stopped)
+        lost = " " + tr("Arizalar sayt ro'yxatiga yozilmadi, faqat shu kompyuterda saqlandi.") if shared_failed else ""
+        self._set(message=tr("Yuborilgan arizalar: {sent} ta.", sent=sent) + stopped + lost)
         if self.panel_page is not None:
             try:
                 self.panel_page.bring_to_front()
@@ -431,6 +499,7 @@ class App:
             code = self._lookup(gtin)
             if code:
                 self.journal.add_code(gtin, sent[gtin].get("name", ""), code)
+                self._push(lambda g=gtin, c=code: self.shared.mark_code(g, c))
                 found += 1
                 for result in self.results:
                     if result.row.gtin == gtin:

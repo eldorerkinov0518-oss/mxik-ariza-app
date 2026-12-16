@@ -125,8 +125,27 @@ def _get(site: str, path: str, token: str, session, timeout: float):
         raise SiteError(tr("Saytga ulanib bo'lmadi: {error}", error=e)) from None
 
 
-def fetch_rows(site: str, refresh_token: str, key: str = FB_KEY, session=None, timeout: float = 30) -> list[Row]:
-    token = id_token(refresh_token, key, session, timeout)
+class TokenCache:
+    """Turns the site sign-in into short-lived tokens, reusing one until shortly before it expires."""
+
+    def __init__(self, refresh_token: str, key: str = FB_KEY, session=None, lifetime: float = 50 * 60):
+        import time
+
+        self._time = time.monotonic
+        self.refresh_token, self.key, self.session, self.lifetime = refresh_token, key, session, lifetime
+        self._token, self._until = "", 0.0
+
+    def __call__(self) -> str:
+        if not self._token or self._time() >= self._until:
+            self._token = id_token(self.refresh_token, self.key, self.session)
+            self._until = self._time() + self.lifetime
+        return self._token
+
+
+def fetch_rows(
+    site: str, refresh_token: str, key: str = FB_KEY, session=None, timeout: float = 30, token=None
+) -> list[Row]:
+    token = token() if token else id_token(refresh_token, key, session, timeout)
     products = _get(site, "products.json", token, session, timeout)
     try:
         invoices = _get(site, "mxik.json", token, session, timeout)

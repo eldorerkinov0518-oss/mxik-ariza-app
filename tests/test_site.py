@@ -133,3 +133,31 @@ def test_valid_site_row_is_ready(catalog, ru_root, tmp_path):
         rows, catalog, ru_root, tmp_path / "w", Journal(tmp_path / "j.jsonl"), lambda g: None, today=date(2026, 12, 16)
     )
     assert r.status is Status.READY and r.image.endswith(".png")
+
+
+def test_shared_log_requests_and_errors():
+    from mxik_ariza.shared import SharedError, SharedLog, uid_of
+
+    class DB:
+        def __init__(self, status=200, body=None):
+            self.status, self.body, self.calls = status, body, []
+
+        def request(self, method, url, params=None, data=None, timeout=None):
+            self.calls.append((method, url, params, data))
+            return Resp(self.status, self.body)
+
+    db = DB(body={"4780000000011": {"sentAt": "x"}, "bad": "y"})
+    log = SharedLog(lambda: "TOK", db_url="https://db/", session=db)
+    assert log.all() == {"4780000000011": {"sentAt": "x"}}
+    log.mark_sent("4780000000011", "Тестамин", "DV/M 1", by="u1")
+    method, url, params, data = db.calls[-1]
+    assert method == "PATCH" and url == "https://db/mxikApps/4780000000011.json" and params == {"auth": "TOK"}
+    assert '"by": "u1"' in data and "sentAt" in data
+    with pytest.raises(SharedError):
+        log.one("../settings")
+    with pytest.raises(SharedError, match="qoida"):
+        SharedLog(lambda: "T", session=DB(status=401, body={})).all()
+    import base64
+
+    payload = base64.urlsafe_b64encode(b'{"user_id":"abc"}').decode().rstrip("=")
+    assert uid_of(f"h.{payload}.s") == "abc" and uid_of("garbage") == ""

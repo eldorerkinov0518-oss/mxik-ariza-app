@@ -136,8 +136,8 @@ def test_warning_row_is_sent_as_written_only_when_the_user_ticks_it(app, site, b
     page = context.new_page()
     try:
         page.goto(server.url)
-        page.wait_for_selector("#rows table")
-        box = page.locator("#rows tbody tr input[type=checkbox]")
+        page.wait_for_selector("#rows .it")
+        box = page.locator("#rows .it input[type=checkbox]")
         assert not box.is_checked() and box.is_enabled()  # offered, but not ticked for the user
         assert page.locator("#btn-apply").is_disabled()
         box.check()
@@ -246,7 +246,7 @@ def test_site_source_reads_the_sign_in_from_the_programs_browser(app, site, monk
     app.handle({"cmd": "save_settings", "settings": {"sheet_mode": "site", "site_url": site.url}})
     seen = []
 
-    def fake_fetch(url, refresh):
+    def fake_fetch(url, refresh, **kw):
         seen.append((url, refresh))
         return rows_from_products(
             {
@@ -265,6 +265,7 @@ def test_site_source_reads_the_sign_in_from_the_programs_browser(app, site, monk
         )
 
     monkeypatch.setattr("mxik_ariza.app.fetch_rows", fake_fetch)
+    monkeypatch.setattr("mxik_ariza.app.SharedLog", FakeShared)
     app.handle({"cmd": "check"})
     assert "mxik bayan saytiga kiring" in app.snapshot()["error"] and seen == []
 
@@ -273,6 +274,109 @@ def test_site_source_reads_the_sign_in_from_the_programs_browser(app, site, monk
     app.handle({"cmd": "check"})
     assert app.snapshot()["error"] == "" and seen == [(site.url, "RT-123")]
     assert [r["status"] for r in app.snapshot()["rows"]] == ["tayyor"]
+
+
+class FakeShared:
+    """Stands in for the site's shared application log."""
+
+    store: dict = {}
+    fail = False
+
+    def __init__(self, token, *a, **k):
+        self.token = token
+
+    def _check(self):
+        if FakeShared.fail:
+            from mxik_ariza.shared import SharedError
+
+            raise SharedError("ruxsat yo'q")
+
+    def all(self):
+        self._check()
+        return dict(FakeShared.store)
+
+    def one(self, gtin):
+        self._check()
+        return FakeShared.store.get(gtin)
+
+    def mark_sent(self, gtin, name, ru_number, by=""):
+        self._check()
+        FakeShared.store[gtin] = {"gtin": gtin, "name": name, "ruNo": ru_number, "sentAt": "2026-12-16T19:00:00+05:00"}
+
+    def mark_code(self, gtin, code):
+        self._check()
+        FakeShared.store.setdefault(gtin, {})["code"] = code
+
+
+@pytest.fixture
+def site_app(app, site, monkeypatch):
+    from mxik_ariza.site import rows_from_products
+
+    FakeShared.store, FakeShared.fail = {}, False
+    app.handle({"cmd": "save_settings", "settings": {"sheet_mode": "site", "site_url": site.url}})
+    products = {
+        "products": [
+            {
+                "gtin": "04780000000011",
+                "ru": GOOD,
+                "ruNo": "DV/M 00001/01/25",
+                "ruTo": "2030-01-01",
+                "tnved": "3004900002",
+                "pack": "UNIT",
+                "status": "PUBLISHED",
+            }
+        ]
+    }
+    monkeypatch.setattr("mxik_ariza.app.fetch_rows", lambda url, refresh, **kw: rows_from_products(products))
+    monkeypatch.setattr("mxik_ariza.app.SharedLog", FakeShared)
+    monkeypatch.setattr("mxik_ariza.app.uid_of", lambda token: "uid-1")
+
+    class FakeToken:
+        def __init__(self, refresh):
+            self.refresh_token = refresh
+
+        def __call__(self):
+            return "TOK"
+
+    monkeypatch.setattr("mxik_ariza.app.TokenCache", FakeToken)
+    app._site_sign_in = lambda: "RT"
+    app._token = None
+    return app
+
+
+def test_sent_application_is_written_to_the_site_and_its_code_too(site_app, site):
+    site_app.handle({"cmd": "check"})
+    submit_when_ready(site_app)
+    site_app.handle({"cmd": "apply", "gtins": ["4780000000011"]})
+    assert len(site.applications) == 1 and FakeShared.store["4780000000011"]["name"] == GOOD
+    site.existing["4780000000011"] = "03004000000000001"
+    site_app.handle({"cmd": "codes"})
+    assert FakeShared.store["4780000000011"]["code"] == "03004000000000001"
+
+
+def test_application_sent_from_another_computer_is_not_sent_again(site_app, site):
+    FakeShared.store["4780000000011"] = {"name": GOOD, "ruNo": "DV/M 1", "sentAt": "2026-12-15T10:00:00+05:00"}
+    site_app.handle({"cmd": "check"})
+    assert statuses(site_app) == {"4780000000011": "yuborilgan"}
+    assert site_app.journal.sent()["4780000000011"]["source"] == "site"
+
+
+def test_sent_elsewhere_between_check_and_apply_is_caught(site_app, site):
+    site_app.handle({"cmd": "check"})
+    FakeShared.store["4780000000011"] = {"name": GOOD, "sentAt": "2026-12-16T18:59:00+05:00"}
+    site_app.handle({"cmd": "apply", "gtins": ["4780000000011"]})
+    assert site.applications == [] and statuses(site_app) == {"4780000000011": "yuborilgan"}
+
+
+def test_unreachable_shared_log_does_not_stop_the_work(site_app, site):
+    FakeShared.fail = True
+    site_app.handle({"cmd": "check"})
+    assert site_app.snapshot()["error"] == "" and "ruxsat yo'q" in site_app.snapshot()["message"]
+    submit_when_ready(site_app)
+    site_app.handle({"cmd": "apply", "gtins": ["4780000000011"]})
+    assert len(site.applications) == 1
+    assert "faqat shu kompyuterda saqlandi" in site_app.snapshot()["message"]
+    assert "4780000000011" in site_app.journal.sent()
 
 
 def test_missing_settings_are_reported_not_crashed(app):
@@ -308,6 +412,20 @@ def call(url, token=None, body=None, host=None):
         return e.code, None
 
 
+def test_image_preview_needs_the_token(app, site):
+    app.handle({"cmd": "check"})
+    server = PanelServer(app).start()
+    try:
+        url = server.url + "api/image/4780000000011"
+        assert call(url)[0] == 403 and call(url + "?t=wrong")[0] == 403
+        with urllib.request.urlopen(url + "?t=" + server.token, timeout=5) as r:
+            assert r.status == 200 and r.headers["Content-Type"] == "image/png" and r.read(4) == b"\x89PNG"
+        assert call(server.url + "api/image/4780000009999?t=" + server.token)[0] == 404
+        assert call(server.url + "api/image/..%2Fx?t=" + server.token)[0] == 404
+    finally:
+        server.stop()
+
+
 def test_panel_api_needs_token_and_own_host(tmp_path):
     a = App(tmp_path / "x")
     server = PanelServer(a).start()
@@ -336,12 +454,20 @@ def test_panel_page_shows_rows_and_sends_only_ticked_ones(app, site, browser):
     page.on("pageerror", lambda e: errors.append(str(e)))
     try:
         page.goto(server.url)
-        page.wait_for_selector("#rows table")
-        assert page.locator("#rows tbody tr").count() == 2
+        page.wait_for_selector("#rows .it")
+        assert page.locator("#rows .it").count() == 2
         assert GOOD in page.locator("#rows").inner_text()
         assert page.locator("#btn-apply").inner_text() == "2. Ariza berish (2)"
         assert page.locator("#btn-lang").inner_text() == "Русский"
-        page.locator("#rows tbody tr").nth(1).locator("input[type=checkbox]").uncheck()
+        # The detail pane shows what the application will carry, and the prepared RU image.
+        detail = page.locator(".det")
+        assert "Arizaga ketadigan ma'lumot" in detail.inner_text() and "3004900002" in detail.inner_text()
+        page.wait_for_function(
+            "document.querySelector('.det .ru img') && document.querySelector('.det .ru img').naturalWidth > 0"
+        )
+        page.locator("#rows .it").nth(1).click()
+        assert "Пробалин" in page.locator(".det h2").inner_text()
+        page.locator("#rows .it").nth(1).locator("input[type=checkbox]").uncheck()
         page.locator("#btn-apply").click()
         cmd = app.commands.get(timeout=5)
         assert cmd == {"cmd": "apply", "gtins": ["4780000000011"]}
@@ -359,8 +485,9 @@ def test_sheet_text_is_not_treated_as_html_in_the_panel(app, site, browser):
     page = context.new_page()
     try:
         page.goto(server.url)
-        page.wait_for_selector("#rows table")
-        assert page.locator("#rows img").count() == 0
+        page.wait_for_selector("#rows .it")
+        page.locator("#rows .it").first.click()
+        assert page.locator("#rows img[src='x']").count() == 0 and "<img" in page.locator(".det h2").inner_text()
         assert page.evaluate("() => window.hacked") is None
     finally:
         context.close()

@@ -47,6 +47,19 @@ class PanelServer:
                     if self.headers.get("Host") != panel.host:
                         return self._json({"error": "forbidden"}, 403)
                     return self._send(200, page, "text/html; charset=utf-8")
+                route, _, query = self.path.partition("?")
+                if route.startswith("/api/image/"):
+                    # An <img> cannot send headers, so the token comes in the address here.
+                    token = query.removeprefix("t=")
+                    host_ok = self.headers.get("Host") == panel.host
+                    if not (host_ok and secrets.compare_digest(token, panel.token)):
+                        return self._json({"error": "forbidden"}, 403)
+                    gtin = route.removeprefix("/api/image/")
+                    path = panel.app.image_for(gtin) if gtin.isdigit() else None
+                    if path is None:
+                        return self._json({"error": "not found"}, 404)
+                    ctype = "image/png" if path.suffix.lower() == ".png" else "image/jpeg"
+                    return self._send(200, path.read_bytes(), ctype)
                 if self.path == "/api/state":
                     if not self._allowed():
                         return self._json({"error": "forbidden"}, 403)
