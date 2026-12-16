@@ -57,6 +57,16 @@ RU = {
     "RU papkasi ko'rsatilmagan.": "Не указана папка с РУ.",
     "Jadvalning CSV fayli ko'rsatilmagan.": "Не выбран CSV-файл таблицы.",
     "Google jadval ID ko'rsatilmagan.": "Не указана ссылка или ID Google Таблицы.",
+    # mxik bayan site
+    "Saytdan kelgan ro'yxat kutilgan ko'rinishda emas.": "Список с сайта пришёл в неожиданном формате.",
+    "Saytga ulanib bo'lmadi: {error}": "Не удалось подключиться к сайту: {error}",
+    "Saytdagi kirish muddati tugagan.": "Срок входа на сайт истёк.",
+    "Sizga saytning Asl Belgisi sahifasi ochilmagan. Admin sizni «Ходимлар» ro'yxatida belgilashi kerak.": "Вам не открыта страница Asl Belgisi на сайте. Администратор должен отметить вас в списке «Сотрудники».",
+    "mxik bayan sayti manzili ko'rsatilmagan.": "Не указан адрес сайта mxik bayan.",
+    "mxik bayan sayti ochilmadi: {error}": "Сайт mxik bayan не открылся: {error}",
+    "Ochilgan oynada mxik bayan saytiga kiring va «Tekshirish»ni qayta bosing.": "Войдите на сайт mxik bayan в открывшемся окне и снова нажмите «Проверить».",
+    "РУ muddati tugagan: {day}.": "Срок РУ истёк: {day}.",
+    "Hisob-fakturalarda bu shtrix-kod uchun {code} kodi ishlatilgan. Yangi ariza berishdan oldin tekshiring.": "В счетах-фактурах для этого штрих-кода используется код {code}. Проверьте, прежде чем подавать новую заявку.",
     # check step
     "Tekshirilmoqda: {name}": "Проверяется: {name}",
     "Shu shtrix-kod {row}-qatorda ham bor, ariza o'sha qator bo'yicha.": "Этот штрих-код есть и в строке {row}, заявка идёт по той строке.",

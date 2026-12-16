@@ -2,6 +2,7 @@
 
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from datetime import date
 from enum import StrEnum
 from pathlib import Path
 
@@ -50,8 +51,10 @@ def check_rows(
     journal: Journal,
     code_lookup: Callable[[str], str | None],
     progress: Callable[[str], None] = lambda _msg: None,
+    today: date | None = None,
 ) -> list[CheckResult]:
     """Check every row that still needs a code. Never sends anything."""
+    today = today or date.today()
     results: list[CheckResult] = []
     first_row_of: dict[str, int] = {}
     known_codes, sent = journal.codes(), journal.sent()
@@ -109,6 +112,17 @@ def check_rows(
         item = catalog.get(row.gtin)
         name = check_name(row.name, row.pack, item)
         result = CheckResult(row, Status.READY, list(name.problems), catalog_text=name.catalog_text)
+        if row.ru_to and row.ru_to < today.isoformat():
+            day = ".".join(reversed(row.ru_to.split("-")))
+            result.reasons.append(tr("РУ muddati tugagan: {day}.", day=day))
+        if row.invoice_code:
+            result.reasons.append(
+                tr(
+                    "Hisob-fakturalarda bu shtrix-kod uchun {code} kodi ishlatilgan. "
+                    "Yangi ariza berishdan oldin tekshiring.",
+                    code=row.invoice_code,
+                )
+            )
         if lookup_failed:
             # Without the lookup a code may already exist; do not risk a second application.
             result.reasons.append(tr("Kod bor-yo'qligi tekshirilmadi: {error}", error=lookup_failed))

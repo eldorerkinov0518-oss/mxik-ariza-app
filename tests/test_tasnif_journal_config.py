@@ -99,7 +99,7 @@ def test_settings_roundtrip_and_validation(tmp_path):
             "spreadsheet_id": "https://docs.google.com/spreadsheets/d/abc_DEF-123/edit?gid=77#gid=77",
         },
     )
-    assert s.phone == "901234567" and s.csv_path == "c:/x.csv" and s.sheet_mode == "browser"
+    assert s.phone == "901234567" and s.csv_path == "c:/x.csv" and s.sheet_mode == "site"
     assert s.ru_root == "D:/ru" and s.spreadsheet_id == "abc_DEF-123" and s.sheet_gid == "77"
     assert s.unit == "штук (ампула)"
     assert s.problems() == []
@@ -113,7 +113,8 @@ def test_missing_or_broken_settings_file_gives_defaults(tmp_path):
     assert config.load(tmp_path / "bad.json") == config.Settings()
     problems = config.Settings().problems()
     assert any("Telefon" in p for p in problems) and any("RU papkasi" in p for p in problems)
-    assert any("Google jadval" in p for p in problems)  # nothing company-specific is built in
+    assert not any("Google jadval" in p for p in problems)  # the default source is the mxik bayan site
+    assert config.update(config.Settings(), {"site_url": ""}).problems()[-1].startswith("mxik bayan sayti")
 
 
 def test_admin_added_barcodes_are_parsed_and_bad_entries_skipped():

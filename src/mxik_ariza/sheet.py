@@ -36,6 +36,8 @@ class Row:
     pack: str
     ikpu: str
     asl: str
+    ru_to: str = ""  # РУ valid until, ISO date; only known when the list comes from the site
+    invoice_code: str = ""  # a code the company's own invoices use for this barcode
 
 
 def parse_rows(values: list[list[str]]) -> list[Row]:

@@ -41,6 +41,7 @@ dasturchi emas.
 | 2026-12-06 | Dizayn BAYAN MEDICAL uslubida: bayan-mxik saytining ranglari (#281274, #0a8ee0), Inter shrifti, kompaniya belgisi | Eldor |
 | 2026-12-09 | Katalog ikki qismdan o'qiladi: `catalog.json` va saytning admin panelidan qo'shilgan kodlar (`settings/catalog`, ochiq o'qiladi). Telegram bot ham shunday qiladi | xato tuzatildi: yangi 3 kod «katalogda yo'q» chiqqan |
 | 2026-12-10 | Ombor ochiq qilinadi (yopiq omborda GitHub yig'ishni to'lov sababi bilan rad etdi); jadval ID'si va papka yo'li koddan olib tashlandi | Eldor |
+| 2026-12-16 | Asosiy ro'yxat manbai — mxik bayan saytining Asl Belgisi ro'yxati («Свод кодов» ham shundan to'ldiriladi). Foydalanuvchining saytdagi kirishi ishlatiladi; РУ muddati tugagan va hisob-fakturada kodi bor qatorlar to'xtatiladi. Jadval va CSV zaxira | Eldor |
 | 2026-12-06 | Captchani dastur yozmaydi (so'ralgan, rad etilgan: 1-qoida) | Claude |
 | 2026-12-06 | «Единица измерения» hamma dori uchun «штук (ампула)» (sozlamada o'zgartiriladi) | Claude, tasdiq kutilmoqda |
 
@@ -48,6 +49,7 @@ dasturchi emas.
 
 ```
 src/mxik_ariza/
+  site.py        mxik bayan saytidan mahsulotlar ro'yxati (Asl Belgisi)
   sheet.py       jadvalni o'qish (ustunlar sarlavha bo'yicha topiladi)
   catalog.py     mxik bayan katalogi: catalog.json + admin panelidan qo'shilgan kodlar
   namecheck.py   nomni katalog bilan solishtirish

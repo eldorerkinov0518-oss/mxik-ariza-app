@@ -93,6 +93,7 @@
       <label for="s-ru_root" data-t="s_ru"></label><input type="text" id="s-ru_root">
       <label data-t="s_source"></label>
       <div>
+        <label><input type="radio" name="mode" value="site"> <span data-t="s_mode_site"></span></label><br>
         <label><input type="radio" name="mode" value="browser"> <span data-t="s_mode_browser"></span></label><br>
         <label><input type="radio" name="mode" value="file"> <span data-t="s_mode_file"></span></label>
       </div>
@@ -126,6 +127,7 @@ const T = {
     history_title: "Yuborilgan arizalar va olingan kodlar", history_empty: "Hali ariza yuborilmagan.",
     h_name: "Dori", h_gtin: "Shtrix-kod", h_sent: "Ariza yuborilgan", h_code: "MXIK kodi", waiting: "javob kutilmoqda",
     settings: "Sozlamalar", s_phone: "Telefon (+998 dan keyin 9 raqam)", s_ru: "RU fayllari papkasi", s_source: "Jadval manbai",
+    s_mode_site: "mxik bayan sayti (Asl Belgisi ro'yxati)",
     s_mode_browser: "Google jadval (shu brauzerda Google'ga kirilgan)", s_mode_file: "Yuklab olingan CSV fayl",
     s_sheet: "Google jadval havolasi yoki ID", s_csv: "CSV fayl", csv_chosen: "Tanlangan: ", save: "Saqlash",
     offline: "Dastur bilan aloqa yo'q. Dastur yopilgan bo'lsa, uni qayta ishga tushiring.",
@@ -142,6 +144,7 @@ const T = {
     history_title: "Отправленные заявки и полученные коды", history_empty: "Заявок пока не отправлено.",
     h_name: "Препарат", h_gtin: "Штрих-код", h_sent: "Заявка отправлена", h_code: "Код ИКПУ", waiting: "ожидается ответ",
     settings: "Настройки", s_phone: "Телефон (9 цифр после +998)", s_ru: "Папка с файлами РУ", s_source: "Источник таблицы",
+    s_mode_site: "Сайт mxik bayan (список Asl Belgisi)",
     s_mode_browser: "Google Таблица (в этом браузере выполнен вход в Google)", s_mode_file: "Скачанный CSV-файл",
     s_sheet: "Ссылка на Google Таблицу или её ID", s_csv: "CSV-файл", csv_chosen: "Выбран: ", save: "Сохранить",
     offline: "Нет связи с программой. Если она закрыта, запустите её снова.",

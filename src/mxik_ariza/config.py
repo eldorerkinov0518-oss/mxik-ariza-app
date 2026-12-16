@@ -7,6 +7,7 @@ from dataclasses import asdict, dataclass, fields
 from pathlib import Path
 
 from .i18n import LANGUAGES, tr
+from .site import SITE_URL
 
 CATALOG_URL = "https://raw.githubusercontent.com/eldorerkinov0518-oss/bayan-mxik/main/catalog.json"
 # Barcodes added in the site's admin panel after catalog.json was last rebuilt.
@@ -25,7 +26,9 @@ class Settings:
     ru_root: str = ""  # folder with the registration certificates; set in the settings
     # "browser": the sheet is downloaded through the program's own browser window,
     # where the user is signed in to Google. "file": a CSV the user downloaded.
-    sheet_mode: str = "browser"
+    # "site": the products list of the company's mxik bayan site (needs a sign-in there).
+    sheet_mode: str = "site"
+    site_url: str = SITE_URL
     spreadsheet_id: str = ""
     sheet_gid: str = ""
     csv_path: str = ""
@@ -47,6 +50,8 @@ class Settings:
             out.append(tr("RU papkasi ko'rsatilmagan."))
         if self.sheet_mode == "file" and not self.csv_path:
             out.append(tr("Jadvalning CSV fayli ko'rsatilmagan."))
+        if self.sheet_mode == "site" and not self.site_url:
+            out.append(tr("mxik bayan sayti manzili ko'rsatilmagan."))
         if self.sheet_mode == "browser" and not self.spreadsheet_id:
             out.append(tr("Google jadval ID ko'rsatilmagan."))
         return out
@@ -83,6 +88,6 @@ def update(settings: Settings, changes: dict) -> Settings:
         data["spreadsheet_id"], data["sheet_gid"] = link.group(1), gid.group(1) if gid else ""
     if data["lang"] not in LANGUAGES:
         data["lang"] = "ru"
-    if data["sheet_mode"] not in ("browser", "file"):
-        data["sheet_mode"] = "browser"
+    if data["sheet_mode"] not in ("site", "browser", "file"):
+        data["sheet_mode"] = "site"
     return Settings(**data)

@@ -240,6 +240,41 @@ def test_unreadable_added_barcodes_are_reported_but_the_check_still_runs(app, mo
     assert "yangi qo'shilgan kodlar o'qilmadi: aloqa yo'q" in snap["message"]
 
 
+def test_site_source_reads_the_sign_in_from_the_programs_browser(app, site, monkeypatch):
+    from mxik_ariza.site import rows_from_products
+
+    app.handle({"cmd": "save_settings", "settings": {"sheet_mode": "site", "site_url": site.url}})
+    seen = []
+
+    def fake_fetch(url, refresh):
+        seen.append((url, refresh))
+        return rows_from_products(
+            {
+                "products": [
+                    {
+                        "gtin": "04780000000011",
+                        "ru": GOOD,
+                        "ruNo": "DV/M 00001/01/25",
+                        "ruTo": "2030-01-01",
+                        "tnved": "3004900002",
+                        "pack": "UNIT",
+                        "status": "PUBLISHED",
+                    }
+                ]
+            }
+        )
+
+    monkeypatch.setattr("mxik_ariza.app.fetch_rows", fake_fetch)
+    app.handle({"cmd": "check"})
+    assert "mxik bayan saytiga kiring" in app.snapshot()["error"] and seen == []
+
+    page = app._mxik_page
+    page.evaluate("() => localStorage.setItem('bayan-user-rt', JSON.stringify('RT-123'))")
+    app.handle({"cmd": "check"})
+    assert app.snapshot()["error"] == "" and seen == [(site.url, "RT-123")]
+    assert [r["status"] for r in app.snapshot()["rows"]] == ["tayyor"]
+
+
 def test_missing_settings_are_reported_not_crashed(app):
     app.handle({"cmd": "save_settings", "settings": {"phone": "12"}})
     app.handle({"cmd": "check"})

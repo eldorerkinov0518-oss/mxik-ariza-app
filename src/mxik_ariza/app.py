@@ -22,7 +22,8 @@ from .checker import CheckResult, Status, check_rows
 from .filler import CodeExists, FormError, NotLoggedIn, TasnifForm, form_values
 from .i18n import set_language, tr
 from .journal import Journal
-from .sheet import SheetError, parse_rows, read_csv
+from .sheet import Row, SheetError, parse_rows, read_csv
+from .site import SIGN_IN_KEYS, NotSignedIn, SiteError, fetch_rows
 from .tasnif import TasnifError, find_code_by_gtin
 
 log = logging.getLogger(__name__)
@@ -54,6 +55,7 @@ class App:
         self.panel_page = None
         self.form: TasnifForm | None = None
         self._sheet_page = None
+        self._mxik_page = None
         self._last_idle = 0.0
 
     # ---- called from the panel server threads -------------------------------
@@ -198,6 +200,46 @@ class App:
 
     # ---- step 1: check ------------------------------------------------------------
 
+    def _site_sign_in(self) -> str | None:
+        """The sign-in the mxik bayan site saved in the program's browser (None when not signed in)."""
+        site = self.settings.site_url.rstrip("/")
+        page = self._site_tab(site + "/", only_if_elsewhere=True)
+        return page.evaluate(
+            """keys => { for (const k of keys) { try { const v = JSON.parse(localStorage.getItem(k) || 'null');
+               if (v) return String(v); } catch (e) {} } return null; }""",
+            list(SIGN_IN_KEYS),
+        )
+
+    def _site_tab(self, url: str, only_if_elsewhere: bool = False):
+        if self._mxik_page is None or self._mxik_page.is_closed():
+            self._mxik_page = self.context.new_page()
+        if not (only_if_elsewhere and self._mxik_page.url.startswith(url)):
+            self._mxik_page.goto(url, wait_until="domcontentloaded", timeout=60000)
+        return self._mxik_page
+
+    def _site_rows(self) -> list[Row]:
+        try:
+            refresh = self._site_sign_in()
+        except PlaywrightError as e:
+            raise SheetError(tr("mxik bayan sayti ochilmadi: {error}", error=e.message.splitlines()[0])) from None
+        try:
+            if not refresh:
+                raise NotSignedIn("")
+            return fetch_rows(self.settings.site_url, refresh)
+        except NotSignedIn:
+            try:
+                self._mxik_page.bring_to_front()
+            except PlaywrightError:
+                pass
+            raise SheetError(tr("Ochilgan oynada mxik bayan saytiga kiring va «Tekshirish»ni qayta bosing.")) from None
+        except SiteError as e:
+            raise SheetError(str(e)) from None
+
+    def _rows(self) -> list[Row]:
+        if self.settings.sheet_mode == "site":
+            return self._site_rows()
+        return parse_rows(self._sheet_values())
+
     def _sheet_values(self) -> list[list[str]]:
         s = self.settings
         if s.sheet_mode == "file":
@@ -237,7 +279,7 @@ class App:
         if problems:
             raise SheetError(tr("Avval sozlamalarni to'ldiring: {problems}", problems=" ".join(problems)))
         self._set(message=tr("Jadval o'qilmoqda…"))
-        rows = parse_rows(self._sheet_values())
+        rows = self._rows()
         self._set(message=tr("Katalog yuklanmoqda…"))
         catalog = fetch_catalog(self.settings.catalog_url)
         note = ""
