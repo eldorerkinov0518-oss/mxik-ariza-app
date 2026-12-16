@@ -52,8 +52,14 @@ def check_rows(
     code_lookup: Callable[[str], str | None],
     progress: Callable[[str], None] = lambda _msg: None,
     today: date | None = None,
+    on_lookup: Callable[[str, str | None], None] = lambda _gtin, _code: None,
+    hide_known_codes: bool = False,
 ) -> list[CheckResult]:
-    """Check every row that still needs a code. Never sends anything."""
+    """Check every row that still needs a code. Never sends anything.
+
+    on_lookup gets every Tasnif answer (barcode, code or None). hide_known_codes leaves out
+    products that already had a code without an application from this program.
+    """
     today = today or date.today()
     results: list[CheckResult] = []
     first_row_of: dict[str, int] = {}
@@ -102,8 +108,11 @@ def check_rows(
                 lookup_failed = str(e)
             if code:
                 journal.add_code(row.gtin, row.name, code)
+        if not lookup_failed:
+            on_lookup(row.gtin, code or None)
         if code:
-            results.append(CheckResult(row, Status.HAS_CODE, code=code))
+            if not (hide_known_codes and row.gtin not in sent):
+                results.append(CheckResult(row, Status.HAS_CODE, code=code))
             continue
         if row.gtin in sent:
             results.append(CheckResult(row, Status.SENT, sent_at=sent[row.gtin].get("at", "")))

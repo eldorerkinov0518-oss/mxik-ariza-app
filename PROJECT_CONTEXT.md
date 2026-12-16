@@ -44,6 +44,7 @@ dasturchi emas.
 | 2026-12-16 | Asosiy ro'yxat manbai — mxik bayan saytining Asl Belgisi ro'yxati («Свод кодов» ham shundan to'ldiriladi). Foydalanuvchining saytdagi kirishi ishlatiladi; РУ muddati tugagan va hisob-fakturada kodi bor qatorlar to'xtatiladi. Jadval va CSV zaxira | Eldor |
 | 2026-12-16 | Yuborilgan arizalar saytning umumiy bazasiga (`mxikApps/<shtrix-kod>`) ham yoziladi; sayt ularni ko'rsatadi, boshqa kompyuterdan takror ariza ketmaydi. Baza yozishni rad etsa, mahalliy jurnal ishlaydi | Eldor |
 | 2026-12-16 | Oyna C variantida: chapda holat yorliqlari bilan ro'yxat, o'ngda tanlangan dori, arizaga ketadigan ma'lumot va RU rasmi | Eldor (Claude tavsiyasi) |
+| 2026-12-16 | Har tekshiruvdagi Tasnif javoblari saytning umumiy bazasiga (`mxikCheck/<shtrix-kod>`) yoziladi; sayt «МХИК йўқ» ro'yxatini shundan tuzadi, ro'yxat dasturdagi holat bilan bir xil. Sayt manbasida ilgari kodi borlar ro'yxatga chiqmaydi | Eldor |
 | 2026-12-06 | Captchani dastur yozmaydi (so'ralgan, rad etilgan: 1-qoida) | Claude |
 | 2026-12-06 | «Единица измерения» hamma dori uchun «штук (ампула)» (sozlamada o'zgartiriladi) | Claude, tasdiq kutilmoqda |
 

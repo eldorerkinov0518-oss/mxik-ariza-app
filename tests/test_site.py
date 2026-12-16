@@ -161,3 +161,29 @@ def test_shared_log_requests_and_errors():
 
     payload = base64.urlsafe_b64encode(b'{"user_id":"abc"}').decode().rstrip("=")
     assert uid_of(f"h.{payload}.s") == "abc" and uid_of("garbage") == ""
+
+
+def test_tasnif_answers_are_saved_per_barcode():
+    from mxik_ariza.shared import SharedLog
+
+    calls = []
+
+    class DB:
+        def request(self, method, url, params=None, data=None, timeout=None):
+            calls.append((method, url, data))
+            return Resp(200, {})
+
+    log = SharedLog(lambda: "T", db_url="https://db", session=DB())
+    log.put_checks({})
+    assert calls == []
+    log.put_checks({"4780000000011": None, "4780000000028": "0300"})
+    import json
+
+    method, url, data = calls[0]
+    body = json.loads(data)
+    assert method == "PATCH" and url == "https://db/mxikCheck.json"
+    assert body["4780000000011"]["state"] == "no" and body["4780000000028"] == {
+        **body["4780000000028"],
+        "state": "yes",
+        "code": "0300",
+    }

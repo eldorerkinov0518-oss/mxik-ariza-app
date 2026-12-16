@@ -19,6 +19,7 @@ from .i18n import tr
 
 DB_URL = "https://bayan-chat-1b132-default-rtdb.europe-west1.firebasedatabase.app"
 NODE = "mxikApps"
+CHECKS = "mxikCheck"  # the latest Tasnif answer per barcode: {"state": "yes" | "no", "code", "at"}
 
 
 class SharedError(Exception):
@@ -82,6 +83,14 @@ class SharedLog:
             "by": by,
         }
         self._call("PATCH", f"{NODE}/{self._key(gtin)}", record)
+
+    def put_checks(self, answers: dict[str, str | None]) -> None:
+        """Save Tasnif answers so the site shows the same «no code» list in every browser."""
+        if not answers:
+            return
+        stamp = datetime.now().astimezone().isoformat(timespec="seconds")
+        body = {self._key(g): {"state": "yes" if c else "no", "code": c or "", "at": stamp} for g, c in answers.items()}
+        self._call("PATCH", CHECKS, body)
 
     def mark_code(self, gtin: str, code: str) -> None:
         stamp = datetime.now().astimezone().isoformat(timespec="seconds")

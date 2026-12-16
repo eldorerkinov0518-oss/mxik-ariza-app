@@ -307,12 +307,18 @@ class FakeShared:
         self._check()
         FakeShared.store.setdefault(gtin, {})["code"] = code
 
+    checks: dict = {}
+
+    def put_checks(self, answers):
+        self._check()
+        FakeShared.checks.update(answers)
+
 
 @pytest.fixture
 def site_app(app, site, monkeypatch):
     from mxik_ariza.site import rows_from_products
 
-    FakeShared.store, FakeShared.fail = {}, False
+    FakeShared.store, FakeShared.fail, FakeShared.checks = {}, False, {}
     app.handle({"cmd": "save_settings", "settings": {"sheet_mode": "site", "site_url": site.url}})
     products = {
         "products": [
@@ -352,6 +358,28 @@ def test_sent_application_is_written_to_the_site_and_its_code_too(site_app, site
     site.existing["4780000000011"] = "03004000000000001"
     site_app.handle({"cmd": "codes"})
     assert FakeShared.store["4780000000011"]["code"] == "03004000000000001"
+
+
+def test_tasnif_answers_go_to_the_site_and_old_codes_stay_out_of_the_list(site_app, site, monkeypatch):
+    from mxik_ariza.site import rows_from_products
+
+    def product(gtin, name):
+        return {
+            "gtin": "0" + gtin,
+            "ru": name,
+            "ruNo": "DV/M 1",
+            "ruTo": "2030-01-01",
+            "tnved": "3004900002",
+            "pack": "UNIT",
+            "status": "PUBLISHED",
+        }
+
+    products = {"products": [product("4780000000011", GOOD), product("4780000000028", OTHER)]}
+    monkeypatch.setattr("mxik_ariza.app.fetch_rows", lambda url, refresh, **kw: rows_from_products(products))
+    site.existing["4780000000028"] = "03004000000000028"  # had its code long ago, not through this program
+    site_app.handle({"cmd": "check"})
+    assert FakeShared.checks == {"4780000000011": None, "4780000000028": "03004000000000028"}
+    assert statuses(site_app) == {"4780000000011": "tayyor"}
 
 
 def test_application_sent_from_another_computer_is_not_sent_again(site_app, site):

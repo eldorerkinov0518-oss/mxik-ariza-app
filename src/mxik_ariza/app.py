@@ -346,6 +346,8 @@ class App:
             except CatalogError as e:
                 # The check still runs, but the user must know that new barcodes may look missing.
                 note = " " + tr("Katalogga yangi qo'shilgan kodlar o'qilmadi: {error}", error=e)
+        answers: dict[str, str | None] = {}
+        site_mode = self.settings.sheet_mode == "site"
         results = check_rows(
             rows,
             catalog,
@@ -354,7 +356,14 @@ class App:
             self.journal,
             self._lookup,
             progress=lambda msg: self._set(message=msg),
+            on_lookup=answers.__setitem__,
+            hide_known_codes=site_mode,
         )
+        if site_mode and self.shared is not None and answers:
+            try:
+                self.shared.put_checks(answers)
+            except SharedError as e:
+                shared_note += " " + str(e)
         with self._lock:
             self.results = results
         ready = sum(r.status is Status.READY for r in results)
