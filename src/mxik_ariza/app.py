@@ -19,7 +19,7 @@ from playwright.sync_api import Error as PlaywrightError
 from . import __version__, config
 from .catalog import CatalogError, fetch_catalog, fetch_extra
 from .checker import CheckResult, Status, check_rows
-from .filler import CodeExists, FormError, NotLoggedIn, TasnifForm, form_values
+from .filler import ACCEPTED, REFUSED, Application, CodeExists, FormError, NotLoggedIn, TasnifForm, form_values
 from .i18n import set_language, tr
 from .journal import Journal
 from .shared import SharedError, SharedLog, uid_of
@@ -68,16 +68,20 @@ class App:
             state = dict(self._state)
             results = list(self.results)
             settings = self.settings
-        sent, codes = self.journal.sent(), self.journal.codes()
-        names = {e["gtin"]: e.get("name", "") for e in self.journal.entries() if e.get("gtin")}
+        sent, codes, refused = self.journal.sent(), self.journal.codes(), self.journal.rejections()
+        entries = self.journal.entries()
+        names = {e["gtin"]: e.get("name", "") for e in entries if e.get("gtin")}
+        sent_at = {e["gtin"]: e.get("at", "") for e in entries if e.get("event") == "sent" and e.get("gtin")}
         history = [
             {
                 "gtin": g,
                 "name": names.get(g, ""),
-                "sent_at": sent.get(g, {}).get("at", ""),
+                "sent_at": sent_at.get(g, ""),
                 "code": codes.get(g, ""),
+                "rejected": refused.get(g, {}).get("reason", "") if g in refused and g not in codes else "",
+                "rejected_at": refused.get(g, {}).get("at", "") if g in refused and g not in codes else "",
             }
-            for g in dict.fromkeys([*sent, *codes])
+            for g in dict.fromkeys([*sent, *refused, *codes])
         ]
         return {
             **state,
@@ -167,6 +171,7 @@ class App:
             "check": self._check,
             "apply": self._apply,
             "codes": self._codes,
+            "reopen": self._reopen,
             "save_settings": self._save_settings,
             "upload_csv": self._upload_csv,
         }
@@ -298,9 +303,11 @@ class App:
             remote = self.shared.all()
         except SharedError as e:
             return " " + str(e)
-        sent, codes = self.journal.sent(), self.journal.codes()
+        sent, codes, refused = self.journal.sent(), self.journal.codes(), self.journal.rejections()
         for gtin, rec in remote.items():
-            if rec.get("sentAt") and gtin not in sent:
+            # A refusal seen here wins over an older sentAt the site could not clear.
+            newer = gtin not in refused or str(rec.get("sentAt", ""))[:19] > str(refused[gtin].get("at", ""))[:19]
+            if rec.get("sentAt") and gtin not in sent and newer:
                 self.journal.add_sent(
                     gtin, str(rec.get("name", "")), str(rec.get("ruNo", "")), at=str(rec["sentAt"]), source="site"
                 )
@@ -337,6 +344,9 @@ class App:
         self._set(message=tr("Jadval o'qilmoqda…"))
         rows = self._rows()
         shared_note = self._pull_shared() if self.settings.sheet_mode == "site" else ""
+        if self.form is not None and self.form.is_logged_in():
+            self._set(message=tr("Tasnif'dagi arizalar holati o'qilmoqda…"))
+            shared_note += self._sync_applications()[1]
         self._set(message=tr("Katalog yuklanmoqda…"))
         catalog = fetch_catalog(self.settings.catalog_url)
         note = ""
@@ -358,12 +368,14 @@ class App:
             progress=lambda msg: self._set(message=msg),
             on_lookup=answers.__setitem__,
             hide_known_codes=site_mode,
+            rejected={g: str(e.get("reason", "")) for g, e in self.journal.rejections().items()},
         )
         if site_mode and self.shared is not None and answers:
             try:
                 self.shared.put_checks(answers)
             except SharedError as e:
-                shared_note += " " + str(e)
+                if str(e) not in shared_note:  # the same «no access» note once, not twice
+                    shared_note += " " + str(e)
         with self._lock:
             self.results = results
         ready = sum(r.status is Status.READY for r in results)
@@ -427,6 +439,9 @@ class App:
                 break
             row = result.row
             elsewhere = self._sent_elsewhere(row.gtin)
+            refusal = self.journal.rejections().get(row.gtin)
+            if refusal and elsewhere and str(elsewhere.get("sentAt", ""))[:19] <= str(refusal.get("at", ""))[:19]:
+                elsewhere = None  # the shared log still shows the refused application
             if elsewhere and elsewhere.get("sentAt"):
                 self.journal.add_sent(row.gtin, row.name, row.ru_number, at=str(elsewhere["sentAt"]), source="site")
                 self._mark(result, Status.SENT, sent_at=str(elsewhere["sentAt"]))
@@ -497,7 +512,61 @@ class App:
 
     # ---- step 3: codes ----------------------------------------------------------------
 
+    def _sync_applications(self) -> tuple[int, str]:
+        """Read «Мои заявки» on Tasnif: note refusals and accepted codes. Returns (refused, note)."""
+        try:
+            apps = self.form.my_applications()
+        except NotLoggedIn:
+            return 0, " " + tr("Rad etilgan arizalarni ko'rish uchun brauzer oynasida tasnif.soliq.uz'ga kiring.")
+        except FormError as e:
+            return 0, " " + str(e)
+        sent, codes = self.journal.sent(), self.journal.codes()
+        refused = 0
+        for gtin, record in sent.items():
+            if gtin in codes:
+                continue
+            app = _latest_for(apps, gtin)
+            if app is None:
+                continue
+            name = record.get("name", "")
+            if app.status == ACCEPTED and app.code:
+                self.journal.add_code(gtin, name, app.code)
+                self._push(lambda g=gtin, c=app.code: self.shared.mark_code(g, c))
+                self._mark_rows(gtin, Status.HAS_CODE, code=app.code)
+            elif app.status == REFUSED and app.created[:10] >= str(record.get("at", ""))[:10]:
+                self.journal.add_rejected(gtin, name, app.reason)
+                self._push(lambda g=gtin, r=app.reason: self.shared.mark_rejected(g, r))
+                refused += 1
+        note = (
+            " " + tr("Rad etilgan arizalar: {n} ta. Ular yana «Tayyor» bo'limida, ogohlantirish bilan.", n=refused)
+            if refused
+            else ""
+        )
+        return refused, note
+
+    def _mark_rows(self, gtin: str, status: Status, **fields) -> None:
+        for result in self.results:
+            if result.row.gtin == gtin:
+                self._mark(result, status, **fields)
+
+    def _reopen(self, cmd: dict) -> None:
+        """The user says Tasnif refused this application (when it could not be read automatically)."""
+        gtin = str(cmd.get("gtin") or "")
+        record = self.journal.sent().get(gtin)
+        if record is None or gtin in self.journal.codes():
+            raise FormError(tr("Bu shtrix-kod bo'yicha javob kutayotgan ariza yo'q."))
+        reason = tr("Foydalanuvchi rad etilgan deb belgiladi.")
+        self.journal.add_rejected(gtin, record.get("name", ""), reason)
+        self._push(lambda: self.shared.mark_rejected(gtin, reason))
+        self._mark_rows(gtin, Status.STOPPED, [tr("Qayta yuborish uchun «1. Tekshirish»ni bosing.")])
+        self._set(message=tr("Ariza rad etilgan deb belgilandi. Endi «1. Tekshirish»ni bosing."))
+
     def _codes(self, _cmd: dict) -> None:
+        note = ""
+        if self.form is not None:
+            self._ensure_site_page()
+            self._set(message=tr("Tasnif'dagi arizalar holati o'qilmoqda…"))
+            note = self._sync_applications()[1]
         sent, codes = self.journal.sent(), self.journal.codes()
         waiting = [g for g in sent if g not in codes]
         found = 0
@@ -510,13 +579,23 @@ class App:
                 self.journal.add_code(gtin, sent[gtin].get("name", ""), code)
                 self._push(lambda g=gtin, c=code: self.shared.mark_code(g, c))
                 found += 1
-                for result in self.results:
-                    if result.row.gtin == gtin:
-                        self._mark(result, Status.HAS_CODE, code=code)
+                self._mark_rows(gtin, Status.HAS_CODE, code=code)
         self._set(
             message=tr(
                 "Javob kutayotgan arizalar: {waiting} ta, yangi kod: {found} ta.",
                 waiting=len(waiting),
                 found=found,
             )
+            + note
         )
+
+
+def _core(code: str) -> str:
+    return "".join(c for c in code if c.isdigit()).lstrip("0")
+
+
+def _latest_for(apps: list[Application], gtin: str) -> Application | None:
+    """The newest application listing this barcode."""
+    want = _core(gtin)
+    mine = [a for a in apps if want and any(_core(b) == want for b in a.barcodes)]
+    return max(mine, key=lambda a: a.created) if mine else None

@@ -22,6 +22,15 @@ def test_brand_case_does_not_matter(catalog):
     assert check_name("Пробалин раствор для инъекций 3 мл №1", "№1", catalog["4780000000028"]).ok
 
 
+def test_latin_brand_in_catalog_matches_cyrillic_name():
+    from mxik_ariza.catalog import CatalogItem
+
+    item = CatalogItem("1", "Primafer", "Primafer", "Раствор для инъекций 100 мг/5 мл", "5 стеклянных ампул 5 мл.")
+    result = check_name("Примафер Раствор для инъекций 100 мг/5 мл 5 мл №5", "№5", item)
+    assert result.ok and result.warnings == []
+    assert not check_name("Ферри Раствор для инъекций 100 мг/5 мл 5 мл №5", "№5", item).ok
+
+
 def test_other_brand_is_reported(catalog):
     result = check_name("Другой раствор для инъекций 3 мл №1", "№1", catalog["4780000000028"])
     assert any("Brend" in p for p in result.problems)

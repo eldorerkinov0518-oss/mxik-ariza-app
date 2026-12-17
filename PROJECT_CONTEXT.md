@@ -45,6 +45,8 @@ dasturchi emas.
 | 2026-12-16 | Yuborilgan arizalar saytning umumiy bazasiga (`mxikApps/<shtrix-kod>`) ham yoziladi; sayt ularni ko'rsatadi, boshqa kompyuterdan takror ariza ketmaydi. Baza yozishni rad etsa, mahalliy jurnal ishlaydi | Eldor |
 | 2026-12-16 | Oyna C variantida: chapda holat yorliqlari bilan ro'yxat, o'ngda tanlangan dori, arizaga ketadigan ma'lumot va RU rasmi | Eldor (Claude tavsiyasi) |
 | 2026-12-16 | Har tekshiruvdagi Tasnif javoblari saytning umumiy bazasiga (`mxikCheck/<shtrix-kod>`) yoziladi; sayt «МХИК йўқ» ro'yxatini shundan tuzadi, ro'yxat dasturdagi holat bilan bir xil. Sayt manbasida ilgari kodi borlar ro'yxatga chiqmaydi | Eldor |
+| 2026-12-17 | Tasnif rad etgan ariza qayta yuborilishi mumkin. Dastur «3. Обновить коды»da (va kirilgan bo'lsa «1. Проверить»da) Tasnif'dagi «Мои заявки» ro'yxatini o'qiydi: rad etilgan ariza sababi bilan yana ro'yxatga chiqadi (ogohlantirish, avtomatik belgilanmaydi), qabul qilinganining kodi olinadi. Avtomatik o'qib bo'lmasa, «Отказано — подать снова» tugmasi bor. Umumiy bazada `sentAt` tozalanadi | Eldor |
+| 2026-12-17 | Brend va RU fayli kirill/lotin yozuvidan qat'i nazar topiladi («Primafer» = «Примафер», «RU» = «РУ»); RU fayli topilmasa papkadagi fayl nomlari ko'rsatiladi. Sayt manbasida Google jadval va CSV maydonlari yashiriladi | Claude (Eldor skrinshotlari bo'yicha) |
 | 2026-12-06 | Captchani dastur yozmaydi (so'ralgan, rad etilgan: 1-qoida) | Claude |
 | 2026-12-06 | «Единица измерения» hamma dori uchun «штук (ампула)» (sozlamada o'zgartiriladi) | Claude, tasdiq kutilmoqda |
 
@@ -80,6 +82,9 @@ Foydalanuvchi ma'lumotlari: `%APPDATA%\mxik-ariza\` (config.json, journal.jsonl,
 - Shakl bosh sahifadagi `p.cursor-pointer.underline` havolasi bilan ochiladi; kirilmagan bo'lsa `/sign-in`ga o'tadi.
 - Kirish belgisi: `localStorage.token`.
 - Yuborish: `POST /api/cls-api/user-products/add-product`. Muvaffaqiyat: HTTP 200.
+- «Мои заявки»: `GET /api/cls-api/user-products/list?size=&page=` (Bearer `localStorage.token`).
+  Javob `{data: [...], recordTotal}`; har yozuvda `internationalCode`, `statusCode` (0 rad etildi, 1 yangi,
+  2 ko'rib chiqilmoqda, 3 qabul qilindi), `resultText` (rad sababi), `mxikCode`, `createdAt` (2026-12-17 aniqlandi).
 - Rasm: `POST /api/cls-api/file/upload`, faqat JPG/PNG, 2 MB dan kichik; arizaga faqat birinchi fayl qo'shiladi.
 - Sayt shtrix-kod yozilganda `/mxik/search/by-params?gtin=` orqali kod borligini o'zi tekshiradi.
 - Ro'yxat qiymatlari: ТОВАРЫ = 1; ЛЕКАРСТВЕННЫЕ СРЕДСТВА… = 413 → 15; МЕДИЦИНА (ЛЕКАРСТВЕННЫЕ СРЕДСТВА) = 61;

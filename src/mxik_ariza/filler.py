@@ -8,6 +8,7 @@ Fields are located by structure (the label's `for` attribute, which antd sets to
 the form field name), not by visible text, so the site's language does not matter.
 """
 
+import re
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -22,6 +23,8 @@ from .sheet import Row
 from .textnorm import clean, fold
 
 SUBMIT_PATH = "/user-products/add-product"
+LIST_PATH = "/api/cls-api/user-products/list"  # «Мои заявки»: statusCode 0 refused, 1 new, 2 in review, 3 accepted
+REFUSED, ACCEPTED = 0, 3
 SEARCH_PATH = "/mxik/search/by-params"
 
 
@@ -55,6 +58,17 @@ class FormValues:
     unit: str
     packaging: str
     image: str
+
+
+@dataclass(frozen=True)
+class Application:
+    """One of the user's applications as Tasnif lists it."""
+
+    barcodes: tuple[str, ...]
+    status: int | None
+    reason: str
+    code: str
+    created: str
 
 
 @dataclass(frozen=True)
@@ -290,6 +304,60 @@ class TasnifForm:
                 wrong.append(label)
         if wrong:
             raise FormError(tr("Shakl to'g'ri to'lmadi: {fields}. Ariza yuborilmasin.", fields=", ".join(wrong)))
+
+    # -- the user's applications ---------------------------------------------
+
+    def my_applications(self, page_size: int = 100, max_pages: int = 30) -> list[Application]:
+        """Read «Мои заявки» with the user's own sign-in. Never changes anything on the site."""
+        if not self.is_logged_in():
+            try:
+                self.page.goto(self.site + "/", wait_until="domcontentloaded", timeout=60000)
+            except PlaywrightError as e:
+                raise FormError(tr("Sayt ochilmadi: {error}", error=e.message.splitlines()[0])) from None
+            if not self.is_logged_in():
+                raise NotLoggedIn(tr("Saytga kirilmagan."))
+        out: list[Application] = []
+        for n in range(max_pages):
+            try:
+                answer = self.page.evaluate(
+                    """async ([url, size, page]) => {
+                        const r = await fetch(url + '?size=' + size + '&page=' + page, {headers: {
+                          Authorization: 'Bearer ' + localStorage.getItem('token'),
+                          'Accept-Language': localStorage.getItem('i18nextLng') || 'ru'}});
+                        return {status: r.status, body: r.ok ? await r.json() : null};
+                    }""",
+                    [self.site + LIST_PATH, page_size, n],
+                )
+            except PlaywrightError as e:
+                raise FormError(tr("Arizalar ro'yxati o'qilmadi: {error}", error=e.message.splitlines()[0])) from None
+            if answer["status"] == 401:
+                raise NotLoggedIn(tr("Sayt qayta kirishni so'radi."))
+            if answer["status"] != 200:
+                raise FormError(tr("Arizalar ro'yxati o'qilmadi: HTTP {status}", status=answer["status"]))
+            body = answer["body"] or {}
+            items = body.get("data")
+            if isinstance(items, dict):
+                items = items.get("content") or items.get("data")
+            if not isinstance(items, list):
+                raise FormError(tr("Arizalar ro'yxati kutilmagan ko'rinishda keldi. Sayt o'zgargan bo'lishi mumkin."))
+            for it in items:
+                if not isinstance(it, dict):
+                    continue
+                status = it.get("statusCode")
+                text = clean(str(it.get("resultText") or ""))
+                out.append(
+                    Application(
+                        barcodes=tuple(c for c in re.split(r"\D+", str(it.get("internationalCode") or "")) if c),
+                        status=status if isinstance(status, int) else None,
+                        reason="" if text in ("undefined", "null") else text,
+                        code=str(it.get("mxikCode") or ""),
+                        created=str(it.get("createdAt") or ""),
+                    )
+                )
+            total = body.get("recordTotal")
+            if len(items) < page_size or (isinstance(total, int) and len(out) >= total):
+                break
+        return out
 
     # -- waiting for the user ---------------------------------------------------
 

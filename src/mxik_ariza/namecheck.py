@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 
 from .catalog import CatalogItem
 from .i18n import tr
-from .textnorm import fold, squash
+from .textnorm import fold, skeleton, squash
 
 
 @dataclass
@@ -42,8 +42,10 @@ def check_name(name: str, pack: str, item: CatalogItem | None) -> NameResult:
         return NameResult([tr("Shtrix-kod mxik bayan katalogida yo'q.")])
     result = NameResult(catalog_text=item.text)
 
-    words = re.findall(r"[^\W\d_]+(?:-[^\W\d_]+)*", fold(name))
-    if fold(item.brand) not in words and not squash(name).startswith(squash(item.brand)):
+    # skeleton(): the catalog may spell the brand in Latin («Primafer») and the name in Cyrillic («Примафер»).
+    words = re.findall(r"[^\W\d_]+(?:-[^\W\d_]+)*", skeleton(name))
+    same_start = skeleton(squash(name)).startswith(skeleton(squash(item.brand)))
+    if skeleton(item.brand) not in words and not same_start:
         result.problems.append(tr("Brend farq qiladi: katalogda «{brand}».", brand=item.brand))
 
     if squash(item.form) not in squash(name):

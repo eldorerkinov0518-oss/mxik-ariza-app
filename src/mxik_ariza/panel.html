@@ -52,6 +52,8 @@
   .muted { color:var(--muted); font-size:13px; }
   .reasons { margin:6px 0 0; padding-left:18px; color:var(--bad); font-size:13.5px; }
   .reasons.warn { color:var(--warn); }
+  [hidden] { display:none !important; }
+  td .reasons { padding-left:0; max-width:340px; font-size:12.5px; }
   .code { font-family:"JetBrains Mono", Consolas, monospace; font-size:14.5px; }
   h2 { font-size:16px; margin:28px 0 10px; color:var(--h1); }
   details { background:var(--card); border-radius:14px; box-shadow:var(--shadow); padding:14px 18px; margin-top:28px; }
@@ -128,9 +130,9 @@
         <label><input type="radio" name="mode" value="browser"> <span data-t="s_mode_browser"></span></label><br>
         <label><input type="radio" name="mode" value="file"> <span data-t="s_mode_file"></span></label>
       </div>
-      <label for="s-spreadsheet_id" data-t="s_sheet"></label><input type="text" id="s-spreadsheet_id">
-      <label for="csv-file" data-t="s_csv"></label>
-      <div><input type="file" id="csv-file" accept=".csv,text/csv"> <span class="muted" id="csv-path"></span></div>
+      <label for="s-spreadsheet_id" data-t="s_sheet" class="only-browser"></label><input type="text" id="s-spreadsheet_id" class="only-browser">
+      <label for="csv-file" data-t="s_csv" class="only-file"></label>
+      <div class="only-file"><input type="file" id="csv-file" accept=".csv,text/csv"> <span class="muted" id="csv-path"></span></div>
       <label for="s-unit">Единица измерения</label><input type="text" id="s-unit">
       <label for="s-group">Группа</label><input type="text" id="s-group">
       <label for="s-klass">Класс</label><input type="text" id="s-klass">
@@ -163,6 +165,8 @@ const T = {
     apply_hint: "Tasnif sayti ochiladi, faqat rasmdagi belgilarni yozish qoladi.",
     fix_hint: "Sababini saytda yoki jadvalda tuzatib, «1. Tekshirish»ni qayta bosing.",
     sent_title: "Ariza yuborilgan: ", sent_hint: "Javob kelganini bilish uchun «3. Kodlarni yangilash»ni bosing.",
+    reopen: "Rad etildi — qayta yuborish", reopen_hint: "Tasnif arizani rad etgan bo'lsa bosing. Dastur buni «3. Kodlarni yangilash»da o'zi ham tekshiradi (tasnif.soliq.uz'ga kirilgan bo'lsa).",
+    rejected: "rad etildi",
     code_title: "MXIK kodi", dup_hint: "Shu shtrix-kod boshqa qatorda ham bor.",
     copy: "Nusxa olish", copied: "Olindi", pages: "bet",
     history_title: "Yuborilgan arizalar va olingan kodlar", history_empty: "Hali ariza yuborilmagan.",
@@ -190,6 +194,8 @@ const T = {
     apply_hint: "Откроется сайт Тасниф, останется ввести символы с картинки.",
     fix_hint: "Исправьте причину на сайте или в таблице и снова нажмите «1. Проверить».",
     sent_title: "Заявка отправлена: ", sent_hint: "Чтобы узнать, пришёл ли ответ, нажмите «3. Обновить коды».",
+    reopen: "Отказано — подать снова", reopen_hint: "Нажмите, если Тасниф отклонил заявку. Программа и сама проверяет это при «3. Обновить коды» (если выполнен вход в tasnif.soliq.uz).",
+    rejected: "отказано",
     code_title: "Код ИКПУ", dup_hint: "Этот штрих-код есть и в другой строке.",
     copy: "Копировать", copied: "Скопировано", pages: "стр.",
     history_title: "Отправленные заявки и полученные коды", history_empty: "Заявок пока не отправлено.",
@@ -319,7 +325,11 @@ function renderDetail(r) {
     box.append(el("div", { class: "muted", text: t("d_send"), style: "margin:6px 0" }), el("div", { class: "prev" }, form, pic),
       el("div", { class: "hint", text: t("apply_hint") }));
   } else if (r.status === "yuborilgan") {
-    box.append(el("p", null, el("b", { text: t("sent_title") + when(r.sent_at) })), el("div", { class: "hint", text: t("sent_hint") }));
+    const reopen = el("button", { class: "ghost", text: t("reopen") });
+    reopen.disabled = state.busy;
+    reopen.onclick = () => send("reopen", { gtin: r.gtin });
+    box.append(el("p", null, el("b", { text: t("sent_title") + when(r.sent_at) })), el("div", { class: "hint", text: t("sent_hint") }),
+      el("p", null, reopen), el("div", { class: "hint", text: t("reopen_hint") }));
   } else if (r.status === "kod bor") {
     box.append(el("div", { class: "muted", text: t("code_title"), style: "margin-top:6px" }), el("p", null, el("span", { class: "bigcode", text: r.code }), copyButton(r.code)));
   } else {
@@ -355,6 +365,7 @@ function renderHistory() {
   for (const h of state.history) {
     const code = el("td");
     if (h.code) code.append(el("span", { class: "code", text: h.code + " " }), copyButton(h.code));
+    else if (h.rejected) code.append(el("span", { class: "tag stop", text: t("rejected") }), el("div", { class: "reasons", text: h.rejected }));
     else code.append(el("span", { class: "tag wait", text: t("waiting") }));
     body.append(el("tr", null, el("td", { text: h.name }), el("td", { class: "muted", text: h.gtin }), el("td", { text: when(h.sent_at) || "—" }), code));
   }
@@ -380,8 +391,16 @@ function renderSettings() {
   if (settingsLoaded) return;
   settingsLoaded = true;
   for (const f of FIELDS) $("s-" + f).value = s[f] || "";
-  for (const r of document.getElementsByName("mode")) r.checked = r.value === s.sheet_mode;
+  for (const r of document.getElementsByName("mode")) { r.checked = r.value === s.sheet_mode; r.onchange = showSourceFields; }
+  showSourceFields();
   if (state.settings_problems.length) $("settings-box").open = true;
+}
+
+// The sheet link and the CSV file matter only for their own source; the site needs neither.
+function showSourceFields() {
+  const mode = [...document.getElementsByName("mode")].find((r) => r.checked)?.value || "site";
+  for (const n of document.querySelectorAll(".only-browser")) n.hidden = mode !== "browser";
+  for (const n of document.querySelectorAll(".only-file")) n.hidden = mode !== "file";
 }
 
 function render() {

@@ -17,11 +17,11 @@ import pymupdf
 from PIL import Image
 
 from .i18n import tr
-from .textnorm import fold
+from .textnorm import skeleton
 
 MAX_UPLOAD_BYTES = 1_900_000  # the site rejects files >= 2 MB
 _LETTER = r"[^\W\d_]"
-_RU_TOKEN = re.compile(rf"(?<!{_LETTER})ру(?!{_LETTER})")
+_RU_TOKEN = re.compile(rf"(?<!{_LETTER})ru(?!{_LETTER})")  # «РУ» or «RU», matched on skeleton()
 
 
 @dataclass
@@ -31,26 +31,42 @@ class RuLookup:
 
 
 def _is_brand_folder(folder_name: str, brand: str) -> bool:
-    return re.search(rf"(?<!{_LETTER}){re.escape(fold(brand))}(?!{_LETTER})", fold(folder_name)) is not None
+    # skeleton(): a Latin catalog brand («Primafer») finds a Cyrillic folder («Примафер») and back.
+    return re.search(rf"(?<!{_LETTER}){re.escape(skeleton(brand))}(?!{_LETTER})", skeleton(folder_name)) is not None
 
 
 def _strip_number(folder_name: str) -> str:
     return re.sub(r"^\s*\d+\s*\.\s*", "", folder_name).strip()
 
 
-def find_ru_pdf(root: Path, brand: str) -> RuLookup:
-    """Look for '<n>. <brand>/…РУ….pdf' under root."""
+def _brand_folders(folders: list[str], brand: str) -> list[str]:
+    matches = [f for f in folders if _is_brand_folder(f, brand)]
+    exact = [f for f in matches if skeleton(_strip_number(f)) == skeleton(brand)]
+    return exact or matches
+
+
+def find_ru_pdf(root: Path, brand: str | list[str]) -> RuLookup:
+    """Look for '<n>. <brand>/…РУ….pdf' under root.
+
+    brand may list several spellings (the catalog's brand, then the first word of the
+    product name); the first one that names a folder is used.
+    """
+    brands = [b for b in dict.fromkeys([brand] if isinstance(brand, str) else brand) if b and b.strip()]
     try:
         folders = [e.name for e in os.scandir(root) if e.is_dir()]
     except OSError as e:
         return RuLookup(problems=[tr("RU papkasi ochilmadi ({root}): {error}", root=root, error=e.strerror or e)])
 
-    matches = [f for f in folders if _is_brand_folder(f, brand)]
-    exact = [f for f in matches if fold(_strip_number(f)) == fold(brand)]
-    if exact:
-        matches = exact
+    matches: list[str] = []
+    for b in brands:
+        matches = _brand_folders(folders, b)
+        if matches:
+            brand = b
+            break
+    else:
+        brand = brands[0] if brands else ""
     if not matches:
-        return RuLookup(problems=[tr("«{brand}» nomli papka topilmadi.", brand=brand)])
+        return RuLookup(problems=[tr("«{brand}» nomli papka topilmadi.", brand=" / ".join(brands) or brand)])
     if len(matches) > 1:
         return RuLookup(
             problems=[
@@ -69,9 +85,21 @@ def find_ru_pdf(root: Path, brand: str) -> RuLookup:
         return RuLookup(
             problems=[tr("«{folder}» papkasi o'qilmadi: {error}", folder=matches[0], error=e.strerror or e)]
         )
-    ru = sorted(p for p in pdfs if _RU_TOKEN.search(fold(p.stem)))
+    ru = sorted(p for p in pdfs if _RU_TOKEN.search(skeleton(p.stem)))
     if not ru:
-        return RuLookup(problems=[tr("«{folder}» papkasida nomida «РУ» bor PDF yo'q.", folder=matches[0])])
+        if not pdfs:
+            return RuLookup(problems=[tr("«{folder}» papkasida PDF fayl yo'q.", folder=matches[0])])
+        names = ", ".join(sorted(p.name for p in pdfs)[:8])
+        return RuLookup(
+            problems=[
+                tr(
+                    "«{folder}» papkasida nomida «РУ» bor PDF yo'q. Bor fayllar: {names}. "
+                    "RU faylining nomiga «РУ» so'zini qo'shing.",
+                    folder=matches[0],
+                    names=names,
+                )
+            ]
+        )
     if len(ru) > 1:
         names = ", ".join(p.name for p in ru)
         return RuLookup(

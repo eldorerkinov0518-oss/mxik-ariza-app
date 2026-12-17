@@ -12,6 +12,7 @@ from pathlib import Path
 
 SENT = "sent"
 CODE = "code"
+REJECTED = "rejected"  # Tasnif refused the application; the barcode may be sent again
 
 
 class Journal:
@@ -53,9 +54,24 @@ class Journal:
         if self.codes().get(gtin) != code:
             self._add({"event": CODE, "gtin": gtin, "name": name, "code": code})
 
+    def add_rejected(self, gtin: str, name: str, reason: str) -> None:
+        self._add({"event": REJECTED, "gtin": gtin, "name": name, "reason": reason})
+
+    def _latest(self) -> dict[str, dict]:
+        """Barcode -> its latest 'sent' or 'rejected' record."""
+        out: dict[str, dict] = {}
+        for e in self.entries():
+            if e.get("event") in (SENT, REJECTED) and e.get("gtin"):
+                out[e["gtin"]] = e
+        return out
+
     def sent(self) -> dict[str, dict]:
-        """Barcode -> the latest 'sent' record."""
-        return {e["gtin"]: e for e in self.entries() if e.get("event") == SENT and e.get("gtin")}
+        """Barcode -> the latest 'sent' record, unless Tasnif refused that application since."""
+        return {g: e for g, e in self._latest().items() if e["event"] == SENT}
+
+    def rejections(self) -> dict[str, dict]:
+        """Barcode -> the 'rejected' record, while no new application has been sent for it."""
+        return {g: e for g, e in self._latest().items() if e["event"] == REJECTED}
 
     def codes(self) -> dict[str, str]:
         """Barcode -> received MXIK code."""

@@ -84,6 +84,11 @@ class SharedLog:
         }
         self._call("PATCH", f"{NODE}/{self._key(gtin)}", record)
 
+    def mark_rejected(self, gtin: str, reason: str) -> None:
+        """Tasnif refused the application: clear sentAt so any computer may send it again."""
+        stamp = datetime.now().astimezone().isoformat(timespec="seconds")
+        self._call("PATCH", f"{NODE}/{self._key(gtin)}", {"sentAt": None, "rejectedAt": stamp, "reason": reason})
+
     def put_checks(self, answers: dict[str, str | None]) -> None:
         """Save Tasnif answers so the site shows the same «no code» list in every browser."""
         if not answers:

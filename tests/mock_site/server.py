@@ -41,6 +41,8 @@ class MockSite:
         self.uploads: list[dict] = []
         self.existing: dict[str, str] = {}  # barcode -> MXIK code already issued
         self.captcha_tries: list[str] = []
+        self.my_list: list[dict] = []  # «Мои заявки», as /user-products/list returns them
+        self.list_auth: list[str] = []
         site = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -76,6 +78,13 @@ class MockSite:
                     code = site.existing.get(gtin)
                     content = [{"mxikCode": code, "internationalCode": gtin}] if code else []
                     return self._json({"data": {"content": content}})
+                if url.path == API + "/user-products/list":
+                    site.list_auth.append(self.headers.get("Authorization", ""))
+                    if self.headers.get("Authorization", "") in ("", "Bearer null"):
+                        return self._json({"error": "unauthorized"}, 401)
+                    size, page = int(q.get("size", ["10"])[0]), int(q.get("page", ["0"])[0])
+                    part = site.my_list[page * size : (page + 1) * size]
+                    return self._json({"data": part, "recordTotal": len(site.my_list)})
                 if url.path.startswith(API):
                     return self._json({"error": "not found"}, 404)
                 return self._send(200, INDEX, "text/html")

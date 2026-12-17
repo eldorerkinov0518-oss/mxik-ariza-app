@@ -86,6 +86,15 @@ def test_journal_code_is_recorded_once(tmp_path):
     assert j.codes() == {"111": "0300"} and len(j.entries()) == 1
 
 
+def test_refusal_reopens_a_barcode_until_it_is_sent_again(tmp_path):
+    j = Journal(tmp_path / "journal.jsonl")
+    j.add_sent("111", "Тестамин", "DV/M 1")
+    j.add_rejected("111", "Тестамин", "Инструкция")
+    assert j.sent() == {} and j.rejections()["111"]["reason"] == "Инструкция"
+    j.add_sent("111", "Тестамин", "DV/M 1")
+    assert list(j.sent()) == ["111"] and j.rejections() == {}
+
+
 def test_settings_roundtrip_and_validation(tmp_path):
     s = config.update(
         config.Settings(),

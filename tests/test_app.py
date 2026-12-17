@@ -120,7 +120,14 @@ def test_check_apply_and_codes(app, site):
     app.handle({"cmd": "codes"})
     history = app.snapshot()["history"]
     assert history == [
-        {"gtin": "4780000000011", "name": GOOD, "sent_at": history[0]["sent_at"], "code": "03004000000000001"}
+        {
+            "gtin": "4780000000011",
+            "name": GOOD,
+            "sent_at": history[0]["sent_at"],
+            "code": "03004000000000001",
+            "rejected": "",
+            "rejected_at": "",
+        }
     ]
     assert statuses(app)["4780000000011"] == "kod bor"
 
@@ -405,6 +412,77 @@ def test_unreachable_shared_log_does_not_stop_the_work(site_app, site):
     assert len(site.applications) == 1
     assert "faqat shu kompyuterda saqlandi" in site_app.snapshot()["message"]
     assert "4780000000011" in site_app.journal.sent()
+
+
+def refused(gtin, day="2099-01-01", reason="Инструкция не соответствует."):
+    return {"internationalCode": gtin, "statusCode": 0, "resultText": reason, "createdAt": day + "T10:00:00"}
+
+
+def test_refused_application_can_be_sent_again_after_the_user_ticks_it(app, site):
+    app.handle({"cmd": "check"})
+    submit_when_ready(app)
+    app.handle({"cmd": "apply", "gtins": ["4780000000011"]})
+    assert len(site.applications) == 1
+
+    site.my_list = [
+        {"internationalCode": "4780000000028", "statusCode": 2, "createdAt": "2099-01-01T09:00:00"},  # not ours
+        refused("4780000000011"),
+    ]
+    app.handle({"cmd": "codes"})
+    assert site.list_auth[-1] == "Bearer test-token"
+    assert "Rad etilgan arizalar: 1 ta" in app.snapshot()["message"]
+    history = {h["gtin"]: h for h in app.snapshot()["history"]}
+    assert history["4780000000011"]["rejected"] == "Инструкция не соответствует."
+
+    app.handle({"cmd": "check"})
+    row = next(r for r in app.snapshot()["rows"] if r["gtin"] == "4780000000011")
+    assert row["status"] == "ogohlantirish"  # back in the list, but never ticked for the user
+    assert "Инструкция не соответствует." in row["reasons"][0]
+
+    submit_when_ready(app)  # the user types the captcha again for the new application
+    app.handle({"cmd": "apply", "gtins": ["4780000000011"]})
+    assert len(site.applications) == 2
+    assert statuses(app)["4780000000011"] == "yuborilgan"
+
+    # The old refusal (created before the new application) does not undo the new one.
+    site.my_list = [refused("4780000000011", day="2000-01-01")]
+    app.handle({"cmd": "codes"})
+    assert statuses(app)["4780000000011"] == "yuborilgan"
+
+
+def test_accepted_application_code_is_taken_from_the_list(app, site):
+    app.handle({"cmd": "check"})
+    submit_when_ready(app)
+    app.handle({"cmd": "apply", "gtins": ["4780000000011"]})
+    site.my_list = [
+        {"internationalCode": "4780000000011", "statusCode": 3, "mxikCode": "03004900001001001", "createdAt": "2099"}
+    ]
+    app.handle({"cmd": "codes"})
+    assert statuses(app)["4780000000011"] == "kod bor"
+    assert app.journal.codes()["4780000000011"] == "03004900001001001"
+
+
+def test_codes_without_tasnif_sign_in_still_search_and_say_why_refusals_are_unknown(app, site):
+    app.handle({"cmd": "check"})
+    submit_when_ready(app)
+    app.handle({"cmd": "apply", "gtins": ["4780000000011"]})
+    app.site_page.evaluate("() => localStorage.removeItem('token')")
+    site.existing["4780000000011"] = "03004900001001001"
+    app.handle({"cmd": "codes"})
+    snap = app.snapshot()
+    assert "yangi kod: 1 ta" in snap["message"] and "tasnif.soliq.uz'ga kiring" in snap["message"]
+
+
+def test_user_can_mark_a_sent_application_as_refused(app, site):
+    app.handle({"cmd": "check"})
+    submit_when_ready(app)
+    app.handle({"cmd": "apply", "gtins": ["4780000000011"]})
+    app.handle({"cmd": "reopen", "gtin": "4780000000011"})
+    assert "4780000000011" not in app.journal.sent()
+    app.handle({"cmd": "check"})
+    assert statuses(app)["4780000000011"] == "ogohlantirish"
+    app.handle({"cmd": "reopen", "gtin": "4780000000028"})  # nothing sent for it
+    assert app.snapshot()["error"]
 
 
 def test_missing_settings_are_reported_not_crashed(app):

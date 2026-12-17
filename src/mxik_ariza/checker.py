@@ -54,12 +54,16 @@ def check_rows(
     today: date | None = None,
     on_lookup: Callable[[str, str | None], None] = lambda _gtin, _code: None,
     hide_known_codes: bool = False,
+    rejected: dict[str, str] | None = None,
 ) -> list[CheckResult]:
     """Check every row that still needs a code. Never sends anything.
 
     on_lookup gets every Tasnif answer (barcode, code or None). hide_known_codes leaves out
     products that already had a code without an application from this program.
+    rejected maps a barcode whose last application Tasnif refused to the site's reason:
+    such a row may be sent again, but only when the user ticks it after fixing the cause.
     """
+    rejected = rejected or {}
     today = today or date.today()
     results: list[CheckResult] = []
     first_row_of: dict[str, int] = {}
@@ -136,7 +140,8 @@ def check_rows(
             # Without the lookup a code may already exist; do not risk a second application.
             result.reasons.append(tr("Kod bor-yo'qligi tekshirilmadi: {error}", error=lookup_failed))
 
-        lookup = find_ru_pdf(ru_root, _brand(row, item))
+        first_word = row.name.split(" ")[0] if row.name else ""
+        lookup = find_ru_pdf(ru_root, [_brand(row, item), first_word])
         result.reasons.extend(lookup.problems)
         if lookup.pdf:
             result.ru_pdf = str(lookup.pdf)
@@ -146,11 +151,20 @@ def check_rows(
             except (ValueError, OSError) as e:
                 result.reasons.append(tr("RU fayli rasmga aylantirilmadi: {error}", error=e))
 
+        warnings = list(name.warnings)
+        if row.gtin in rejected:
+            warnings.insert(
+                0,
+                tr(
+                    "Oldingi ariza rad etilgan: {reason} Sababini tuzatgandan keyin belgilab, qayta yuboring.",
+                    reason=rejected[row.gtin] or tr("sabab ko'rsatilmagan."),
+                ),
+            )
         if result.reasons:
             result.status = Status.STOPPED
-            result.reasons.extend(name.warnings)
-        elif name.warnings:
+            result.reasons.extend(warnings)
+        elif warnings:
             result.status = Status.WARNING
-            result.reasons = list(name.warnings)
+            result.reasons = warnings
         results.append(result)
     return results
