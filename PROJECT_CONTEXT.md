@@ -84,7 +84,7 @@ Foydalanuvchi ma'lumotlari: `%APPDATA%\mxik-ariza\` (config.json, journal.jsonl,
 - Yuborish: `POST /api/cls-api/user-products/add-product`. Muvaffaqiyat: HTTP 200.
 - «Мои заявки»: `GET /api/cls-api/user-products/list?size=&page=` (Bearer `localStorage.token`).
   Javob `{data: [...], recordTotal}`; har yozuvda `internationalCode`, `statusCode` (0 rad etildi, 1 yangi,
-  2 ko'rib chiqilmoqda, 3 qabul qilindi), `resultText` (rad sababi), `mxikCode`, `createdAt` (2026-12-17 aniqlandi).
+  2 ko'rib chiqilmoqda, 3 qabul qilindi), `resultText` (rad sababi), `mxikCode`, `createdAt` (sana `dd.mm.yyyy …` ko'rinishida keladi; 2026-12-17 aniqlandi).
 - Rasm: `POST /api/cls-api/file/upload`, faqat JPG/PNG, 2 MB dan kichik; arizaga faqat birinchi fayl qo'shiladi.
 - Sayt shtrix-kod yozilganda `/mxik/search/by-params?gtin=` orqali kod borligini o'zi tekshiradi.
 - Ro'yxat qiymatlari: ТОВАРЫ = 1; ЛЕКАРСТВЕННЫЕ СРЕДСТВА… = 413 → 15; МЕДИЦИНА (ЛЕКАРСТВЕННЫЕ СРЕДСТВА) = 61;
@@ -99,6 +99,9 @@ Foydalanuvchi ma'lumotlari: `%APPDATA%\mxik-ariza\` (config.json, journal.jsonl,
 - `test_not_signed_in_waits_for_the_user_then_continues` Windows'dagi birinchi yig'ishda bir marta yiqildi,
   keyin o'tdi; sababi aniqlanmagan (vaqtga bog'liq bo'lishi mumkin).
 - Setup har `main` yig'ilishida Releases sahifasiga chiqadi; o'zgarishda `__version__` oshiriladi.
+
+- 2026-12-17: Firebase qoidalariga `mxikApps` va `mxikCheck` qo'shildi (admin va `aslUsers` o'qiy/yoza oladi); bazaga ruxsat xabari yo'qoldi.
+- Brauzer sandbox bilan ochiladi («--no-sandbox» ogohlantirishi chiqmasin); ishga tushmasa sandboxsiz.
 
 ## Keyingi qadamlar
 

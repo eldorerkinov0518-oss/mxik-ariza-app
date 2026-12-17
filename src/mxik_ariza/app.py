@@ -533,7 +533,7 @@ class App:
                 self.journal.add_code(gtin, name, app.code)
                 self._push(lambda g=gtin, c=app.code: self.shared.mark_code(g, c))
                 self._mark_rows(gtin, Status.HAS_CODE, code=app.code)
-            elif app.status == REFUSED and app.created[:10] >= str(record.get("at", ""))[:10]:
+            elif app.status == REFUSED and (not app.created or app.created[:10] >= str(record.get("at", ""))[:10]):
                 self.journal.add_rejected(gtin, name, app.reason)
                 self._push(lambda g=gtin, r=app.reason: self.shared.mark_rejected(g, r))
                 refused += 1
@@ -544,10 +544,10 @@ class App:
         )
         return refused, note
 
-    def _mark_rows(self, gtin: str, status: Status, **fields) -> None:
+    def _mark_rows(self, gtin: str, status: Status, reasons: list[str] | None = None, **fields) -> None:
         for result in self.results:
             if result.row.gtin == gtin:
-                self._mark(result, status, **fields)
+                self._mark(result, status, reasons, **fields)
 
     def _reopen(self, cmd: dict) -> None:
         """The user says Tasnif refused this application (when it could not be read automatically)."""

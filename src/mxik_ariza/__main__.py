@@ -37,13 +37,15 @@ def launch(playwright, profile_dir, panel_url):
     the program fills in opens next to it as an ordinary browser window.
     """
     errors = []
-    for channel in ("msedge", "chrome"):
+    # The browser's own sandbox stays on (no «--no-sandbox» warning bar); without it only if it fails to start.
+    for channel, sandbox in (("msedge", True), ("chrome", True), ("msedge", False), ("chrome", False)):
         try:
             return playwright.chromium.launch_persistent_context(
                 str(profile_dir),
                 channel=channel,
                 headless=False,
                 no_viewport=True,
+                chromium_sandbox=sandbox,
                 args=[f"--app={panel_url}", "--start-maximized"],
             )
         except PlaywrightError as e:

@@ -98,6 +98,15 @@ def _same(a: str, b: str) -> bool:
     return fold(clean(a)) == fold(clean(b))
 
 
+def iso_day(value) -> str:
+    """Tasnif's createdAt as 'YYYY-MM-DD…' ('06.12.2026 18:08' and '2026-12-06T18:08' both occur); '' if unknown."""
+    text = str(value or "").strip()
+    m = re.match(r"(\d{2})\.(\d{2})\.(\d{4})(.*)", text)
+    if m:
+        return f"{m[3]}-{m[2]}-{m[1]}{m[4].replace(' ', 'T', 1)}"
+    return text if re.match(r"\d{4}-\d{2}-\d{2}", text) else ""
+
+
 class TasnifForm:
     def __init__(self, page: Page, site: str, timeout_ms: int = 15000):
         self.page = page
@@ -351,7 +360,7 @@ class TasnifForm:
                         status=status if isinstance(status, int) else None,
                         reason="" if text in ("undefined", "null") else text,
                         code=str(it.get("mxikCode") or ""),
-                        created=str(it.get("createdAt") or ""),
+                        created=iso_day(it.get("createdAt")),
                     )
                 )
             total = body.get("recordTotal")

@@ -148,3 +148,11 @@ def test_admin_added_barcodes_are_parsed_and_bad_entries_skipped():
     assert load_extra(None) == {}
     with pytest.raises(CatalogError):
         load_extra(["x"])
+
+
+def test_tasnif_dates_are_read_in_both_forms():
+    from mxik_ariza.filler import iso_day
+
+    assert iso_day("06.12.2026 18:08") == "2026-12-06T18:08"
+    assert iso_day("2026-12-06T18:08:00") == "2026-12-06T18:08:00"
+    assert iso_day(None) == "" and iso_day("вчера") == ""

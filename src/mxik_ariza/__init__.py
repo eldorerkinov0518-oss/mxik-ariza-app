@@ -1,3 +1,3 @@
 """MXIK ariza: prepares new MXIK code applications for tasnif.soliq.uz."""
 
-__version__ = "0.3.2"
+__version__ = "0.3.3"

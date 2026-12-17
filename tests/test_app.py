@@ -414,8 +414,9 @@ def test_unreachable_shared_log_does_not_stop_the_work(site_app, site):
     assert "4780000000011" in site_app.journal.sent()
 
 
-def refused(gtin, day="2099-01-01", reason="Инструкция не соответствует."):
-    return {"internationalCode": gtin, "statusCode": 0, "resultText": reason, "createdAt": day + "T10:00:00"}
+def refused(gtin, day="01.01.2099", reason="Инструкция не соответствует."):
+    # Tasnif writes the date as dd.mm.yyyy (seen on the real «Мои заявки» page).
+    return {"internationalCode": gtin, "statusCode": 0, "resultText": reason, "createdAt": day + " 10:00"}
 
 
 def test_refused_application_can_be_sent_again_after_the_user_ticks_it(app, site):
@@ -445,7 +446,7 @@ def test_refused_application_can_be_sent_again_after_the_user_ticks_it(app, site
     assert statuses(app)["4780000000011"] == "yuborilgan"
 
     # The old refusal (created before the new application) does not undo the new one.
-    site.my_list = [refused("4780000000011", day="2000-01-01")]
+    site.my_list = [refused("4780000000011", day="31.12.2000")]
     app.handle({"cmd": "codes"})
     assert statuses(app)["4780000000011"] == "yuborilgan"
 
@@ -478,6 +479,8 @@ def test_user_can_mark_a_sent_application_as_refused(app, site):
     submit_when_ready(app)
     app.handle({"cmd": "apply", "gtins": ["4780000000011"]})
     app.handle({"cmd": "reopen", "gtin": "4780000000011"})
+    assert app.snapshot()["error"] == ""
+    assert statuses(app)["4780000000011"] == "to'xtatildi"
     assert "4780000000011" not in app.journal.sent()
     app.handle({"cmd": "check"})
     assert statuses(app)["4780000000011"] == "ogohlantirish"
