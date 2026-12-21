@@ -25,6 +25,7 @@ from .journal import Journal
 from .shared import SharedError, SharedLog, uid_of
 from .sheet import Row, SheetError, parse_rows, read_csv
 from .site import SIGN_IN_KEYS, NotSignedIn, SiteError, TokenCache, fetch_rows
+from .site_ru import CardRu
 from .tasnif import TasnifError, find_code_by_gtin
 
 log = logging.getLogger(__name__)
@@ -59,6 +60,7 @@ class App:
         self._mxik_page = None
         self.shared: SharedLog | None = None  # the site's shared application log (site source only)
         self._token: TokenCache | None = None
+        self._push_error = ""
         self._last_idle = 0.0
 
     # ---- called from the panel server threads -------------------------------
@@ -322,8 +324,9 @@ class App:
         try:
             write()
             return True
-        except (SharedError, SiteError):
+        except (SharedError, SiteError) as e:
             log.warning("shared log write failed", exc_info=True)
+            self._push_error = str(e)
             return False
 
     def _sent_elsewhere(self, gtin: str) -> dict | None:
@@ -369,6 +372,9 @@ class App:
             on_lookup=answers.__setitem__,
             hide_known_codes=site_mode,
             rejected={g: str(e.get("reason", "")) for g, e in self.journal.rejections().items()},
+            card_ru=CardRu(self.settings.site_url, self._token, self.dir / "work")
+            if site_mode and self._token is not None
+            else None,
         )
         if site_mode and self.shared is not None and answers:
             try:
@@ -502,7 +508,11 @@ class App:
             else:
                 break
         stopped = tr(" To'xtatildi.") if sent < len(todo) else ""
-        lost = " " + tr("Arizalar sayt ro'yxatiga yozilmadi, faqat shu kompyuterda saqlandi.") if shared_failed else ""
+        lost = (
+            " " + tr("Arizalar sayt ro'yxatiga yozilmadi, faqat shu kompyuterda saqlandi.") + " " + self._push_error
+            if shared_failed
+            else ""
+        )
         self._set(message=tr("Yuborilgan arizalar: {sent} ta.", sent=sent) + stopped + lost)
         if self.panel_page is not None:
             try:

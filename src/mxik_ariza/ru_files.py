@@ -145,19 +145,17 @@ def _encode(img: Image.Image, fmt: str) -> bytes:
     return buf.getvalue()
 
 
-def make_upload_image(pdf: Path, out_dir: Path, stem: str) -> tuple[Path, int]:
-    """Write one image with all non-blank pages, under the upload limit.
-
-    Returns (image path, number of pages in it). PNG is kept when it fits;
-    otherwise the image is scaled down, and JPEG is the last resort.
-    """
+def picture_upload_image(picture: Path, out_dir: Path, stem: str) -> Path:
+    """A scanned РУ that is already a picture (JPG/PNG), written under the upload limit."""
     try:
-        pages = render_pages(pdf)
-    except Exception as e:  # PyMuPDF raises its own error types for damaged files
-        raise ValueError(tr("PDF ochilmadi: {error}", error=e)) from None
-    if not pages:
-        raise ValueError(tr("PDF ichida bo'sh bo'lmagan bet yo'q."))
-    sheet = _stack(pages)
+        with Image.open(picture) as img:
+            sheet = img.convert("RGB")
+    except Exception as e:  # Pillow raises several error types for files that are not pictures
+        raise ValueError(tr("Rasm ochilmadi: {error}", error=e)) from None
+    return _write_under_limit(sheet, out_dir, stem)
+
+
+def _write_under_limit(sheet: Image.Image, out_dir: Path, stem: str) -> Path:
     out_dir.mkdir(parents=True, exist_ok=True)
     safe = re.sub(r"[^\w .-]", "_", stem).strip() or "RU"
     for scale in (1.0, 0.85, 0.7, 0.6, 0.5):
@@ -170,10 +168,25 @@ def make_upload_image(pdf: Path, out_dir: Path, stem: str) -> tuple[Path, int]:
         if len(data) <= MAX_UPLOAD_BYTES:
             path = out_dir / f"{safe}.png"
             path.write_bytes(data)
-            return path, len(pages)
+            return path
     data = _encode(sheet.resize((sheet.width // 2, sheet.height // 2), Image.LANCZOS), "JPEG")
     if len(data) > MAX_UPLOAD_BYTES:
         raise ValueError(tr("RU rasmi 2 MB dan kichik qilib bo'lmadi."))
     path = out_dir / f"{safe}.jpg"
     path.write_bytes(data)
-    return path, len(pages)
+    return path
+
+
+def make_upload_image(pdf: Path, out_dir: Path, stem: str) -> tuple[Path, int]:
+    """Write one image with all non-blank pages, under the upload limit.
+
+    Returns (image path, number of pages in it). PNG is kept when it fits;
+    otherwise the image is scaled down, and JPEG is the last resort.
+    """
+    try:
+        pages = render_pages(pdf)
+    except Exception as e:  # PyMuPDF raises its own error types for damaged files
+        raise ValueError(tr("PDF ochilmadi: {error}", error=e)) from None
+    if not pages:
+        raise ValueError(tr("PDF ichida bo'sh bo'lmagan bet yo'q."))
+    return _write_under_limit(_stack(pages), out_dir, stem), len(pages)

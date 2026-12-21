@@ -36,6 +36,15 @@ def uid_of(id_token: str) -> str:
         return ""
 
 
+def _said(resp) -> str:
+    """The database's own short reason («Permission denied»), so a screenshot shows what failed."""
+    try:
+        body = resp.json()
+        return str(body.get("error", ""))[:120] if isinstance(body, dict) else ""
+    except (ValueError, AttributeError):
+        return ""
+
+
 class SharedLog:
     def __init__(self, token: Callable[[], str], db_url: str = DB_URL, session=None, timeout: float = 20):
         self.token, self.db_url, self.http, self.timeout = token, db_url.rstrip("/"), session or requests, timeout
@@ -53,7 +62,10 @@ class SharedLog:
         except requests.RequestException as e:
             raise SharedError(tr("Sayt bazasiga ulanib bo'lmadi: {error}", error=e)) from None
         if resp.status_code in (401, 403):
-            raise SharedError(tr("Sayt bazasi arizalar ro'yxatiga ruxsat bermadi. Admin bazaga qoida qo'shishi kerak."))
+            raise SharedError(
+                tr("Sayt bazasi arizalar ro'yxatiga ruxsat bermadi. Admin bazaga qoida qo'shishi kerak.")
+                + f" ({method} {path}: {resp.status_code} {_said(resp)})"
+            )
         try:
             resp.raise_for_status()
             return resp.json()

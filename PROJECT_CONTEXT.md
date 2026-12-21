@@ -47,6 +47,8 @@ dasturchi emas.
 | 2026-12-16 | Har tekshiruvdagi Tasnif javoblari saytning umumiy bazasiga (`mxikCheck/<shtrix-kod>`) yoziladi; sayt «МХИК йўқ» ro'yxatini shundan tuzadi, ro'yxat dasturdagi holat bilan bir xil. Sayt manbasida ilgari kodi borlar ro'yxatga chiqmaydi | Eldor |
 | 2026-12-17 | Tasnif rad etgan ariza qayta yuborilishi mumkin. Dastur «3. Обновить коды»da (va kirilgan bo'lsa «1. Проверить»da) Tasnif'dagi «Мои заявки» ro'yxatini o'qiydi: rad etilgan ariza sababi bilan yana ro'yxatga chiqadi (ogohlantirish, avtomatik belgilanmaydi), qabul qilinganining kodi olinadi. Avtomatik o'qib bo'lmasa, «Отказано — подать снова» tugmasi bor. Umumiy bazada `sentAt` tozalanadi | Eldor |
 | 2026-12-17 | Brend va RU fayli kirill/lotin yozuvidan qat'i nazar topiladi («Primafer» = «Примафер», «RU» = «РУ»); RU fayli topilmasa papkadagi fayl nomlari ko'rsatiladi. Sayt manbasida Google jadval va CSV maydonlari yashiriladi | Claude (Eldor skrinshotlari bo'yicha) |
+| 2026-12-21 | RU papkada topilmasa, mahsulotning Asl Belgisi kartasidagi «РУ / Регистрационное удостоверение» hujjati olinadi (sayt serveri `/asl/cards/<gtin>.json` → `/asl/file/<name>`, foydalanuvchining saytdagi kirishi bilan). Yo'riqnoma hech qachon RU deb olinmaydi; ikkita o'xshash hujjat bo'lsa taxmin qilinmaydi, hujjatlar ro'yxati ko'rsatiladi | Eldor |
+| 2026-12-21 | Firebase qoidasida Asl ro'yxati `settings/aslUsers` dan o'qiladi (sayt ro'yxatni shu yerda saqlaydi; avvalgi faylda `aslUsers` deb xato yozilgan edi). Bazaga yozish xatosi sababi bilan ko'rsatiladi | Claude |
 | 2026-12-06 | Captchani dastur yozmaydi (so'ralgan, rad etilgan: 1-qoida) | Claude |
 | 2026-12-06 | «Единица измерения» hamma dori uchun «штук (ампула)» (sozlamada o'zgartiriladi) | Claude, tasdiq kutilmoqda |
 

@@ -55,6 +55,7 @@ def check_rows(
     on_lookup: Callable[[str, str | None], None] = lambda _gtin, _code: None,
     hide_known_codes: bool = False,
     rejected: dict[str, str] | None = None,
+    card_ru: Callable[[str, str], tuple[Path | None, str, str]] | None = None,
 ) -> list[CheckResult]:
     """Check every row that still needs a code. Never sends anything.
 
@@ -62,6 +63,7 @@ def check_rows(
     products that already had a code without an application from this program.
     rejected maps a barcode whose last application Tasnif refused to the site's reason:
     such a row may be sent again, but only when the user ticks it after fixing the cause.
+    card_ru, when given, takes the РУ from the product's Asl Belgisi card if the RU folder has none.
     """
     rejected = rejected or {}
     today = today or date.today()
@@ -142,11 +144,20 @@ def check_rows(
 
         first_word = row.name.split(" ")[0] if row.name else ""
         lookup = find_ru_pdf(ru_root, [_brand(row, item), first_word])
+        stem = f"{_brand(row, item)} РУ {row.gtin}"
+        if not lookup.pdf and card_ru is not None:
+            progress(tr("RU Asl Belgisi kartasidan olinmoqda: {name}", name=row.name))
+            image, source, problem = card_ru(row.gtin, stem)
+            if image:
+                lookup = type(lookup)()  # the folder's problem no longer matters
+                result.ru_pdf, result.image, result.pages = source, str(image), 1
+            else:
+                lookup.problems.append(problem)
         result.reasons.extend(lookup.problems)
         if lookup.pdf:
             result.ru_pdf = str(lookup.pdf)
             try:
-                image, result.pages = make_upload_image(lookup.pdf, work_dir, f"{_brand(row, item)} РУ {row.gtin}")
+                image, result.pages = make_upload_image(lookup.pdf, work_dir, stem)
                 result.image = str(image)
             except (ValueError, OSError) as e:
                 result.reasons.append(tr("RU fayli rasmga aylantirilmadi: {error}", error=e))
