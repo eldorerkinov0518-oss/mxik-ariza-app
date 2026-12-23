@@ -7,7 +7,7 @@ from dataclasses import asdict, dataclass, fields
 from pathlib import Path
 
 from .i18n import LANGUAGES, tr
-from .site import SITE_URL
+from .site import OLD_SITE_URLS, SITE_URL
 
 CATALOG_URL = "https://raw.githubusercontent.com/eldorerkinov0518-oss/bayan-mxik/main/catalog.json"
 # Barcodes added in the site's admin panel after catalog.json was last rebuilt.
@@ -63,7 +63,10 @@ def load(path: Path) -> Settings:
     except (OSError, ValueError):
         return Settings()
     known = {f.name for f in fields(Settings)}
-    return Settings(**{k: str(v) for k, v in raw.items() if k in known and v is not None})
+    settings = Settings(**{k: str(v) for k, v in raw.items() if k in known and v is not None})
+    if settings.site_url.rstrip("/") in OLD_SITE_URLS:  # the site moved to a new server
+        settings.site_url = SITE_URL
+    return settings
 
 
 def save(path: Path, settings: Settings) -> None:
@@ -82,6 +85,10 @@ def update(settings: Settings, changes: dict) -> Settings:
         if key in known and isinstance(value, str):
             data[key] = value.strip()
     data["phone"] = re.sub(r"\D", "", data["phone"])[-9:]
+    site = data["site_url"].rstrip("/")
+    if site and not re.match(r"https?://", site):
+        site = "https://" + site
+    data["site_url"] = site
     link = re.search(r"/spreadsheets/d/([\w-]+)", data["spreadsheet_id"])  # a pasted sheet link
     if link:
         gid = re.search(r"[#?&]gid=(\d+)", data["spreadsheet_id"])

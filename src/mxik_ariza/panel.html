@@ -94,6 +94,16 @@
   .ru img { max-width:100%; max-height:340px; border-radius:6px; cursor:zoom-in; }
   .bigcode { font:600 22px "JetBrains Mono", Consolas, monospace; color:var(--h1); margin-right:10px; }
   .hint { color:var(--muted); font-size:13.5px; margin-top:12px; }
+  /* Sent applications: folded by default, compact rows, the list scrolls inside its box. */
+  details.hist { padding:0; overflow:hidden; }
+  details.hist > summary { padding:14px 18px; font-size:16px; }
+  .histwrap { max-height:420px; overflow:auto; border-top:1px solid var(--line); }
+  .histwrap table { box-shadow:none; border-radius:0; }
+  .histwrap th { position:sticky; top:0; z-index:1; padding:7px 12px; }
+  .histwrap td { padding:5px 12px; font-size:14px; vertical-align:middle; }
+  .histwrap td.nw { white-space:nowrap; }
+  .histwrap .code { font-size:13.5px; }
+  .histwrap .empty { box-shadow:none; border-radius:0; }
   @media (max-width: 900px) { .split { grid-template-columns:1fr; } .list { position:static; } .prev { grid-template-columns:1fr; } }
 </style>
 </head>
@@ -115,8 +125,10 @@
 
   <div id="rows"></div>
 
-  <h2 data-t="history_title"></h2>
-  <div id="history"></div>
+  <details id="history-box" class="hist">
+    <summary><span data-t="history_title"></span> <span class="muted" id="history-count"></span></summary>
+    <div id="history"></div>
+  </details>
 
   <details id="settings-box">
     <summary data-t="settings"></summary>
@@ -130,6 +142,7 @@
         <label><input type="radio" name="mode" value="browser"> <span data-t="s_mode_browser"></span></label><br>
         <label><input type="radio" name="mode" value="file"> <span data-t="s_mode_file"></span></label>
       </div>
+      <label for="s-site_url" data-t="s_site" class="only-site"></label><input type="text" id="s-site_url" class="only-site" placeholder="https://mxik.…">
       <label for="s-spreadsheet_id" data-t="s_sheet" class="only-browser"></label><input type="text" id="s-spreadsheet_id" class="only-browser">
       <label for="csv-file" data-t="s_csv" class="only-file"></label>
       <div class="only-file"><input type="file" id="csv-file" accept=".csv,text/csv"> <span class="muted" id="csv-path"></span></div>
@@ -145,7 +158,7 @@
 <script>
 "use strict";
 const TOKEN = "__TOKEN__";
-const FIELDS = ["phone", "ru_root", "spreadsheet_id", "unit", "group", "klass", "subclass", "position"];
+const FIELDS = ["phone", "ru_root", "site_url", "spreadsheet_id", "unit", "group", "klass", "subclass", "position"];
 const $ = (id) => document.getElementById(id);
 const T = {
   uz: {
@@ -174,7 +187,7 @@ const T = {
     settings: "Sozlamalar", s_phone: "Telefon (+998 dan keyin 9 raqam)", s_ru: "RU fayllari papkasi", s_source: "Ro'yxat manbai",
     s_mode_site: "mxik bayan sayti (Asl Belgisi ro'yxati)",
     s_mode_browser: "Google jadval (shu brauzerda Google'ga kirilgan)", s_mode_file: "Yuklab olingan CSV fayl",
-    s_sheet: "Google jadval havolasi yoki ID", s_csv: "CSV fayl", csv_chosen: "Tanlangan: ", save: "Saqlash",
+    s_site: "mxik bayan sayti manzili", s_sheet: "Google jadval havolasi yoki ID", s_csv: "CSV fayl", csv_chosen: "Tanlangan: ", save: "Saqlash",
     offline: "Dastur bilan aloqa yo'q. Dastur yopilgan bo'lsa, uni qayta ishga tushiring.",
   },
   ru: {
@@ -203,7 +216,7 @@ const T = {
     settings: "Настройки", s_phone: "Телефон (9 цифр после +998)", s_ru: "Папка с файлами РУ", s_source: "Источник списка",
     s_mode_site: "Сайт mxik bayan (список Asl Belgisi)",
     s_mode_browser: "Google Таблица (в этом браузере выполнен вход в Google)", s_mode_file: "Скачанный CSV-файл",
-    s_sheet: "Ссылка на Google Таблицу или её ID", s_csv: "CSV-файл", csv_chosen: "Выбран: ", save: "Сохранить",
+    s_site: "Адрес сайта mxik bayan", s_sheet: "Ссылка на Google Таблицу или её ID", s_csv: "CSV-файл", csv_chosen: "Выбран: ", save: "Сохранить",
     offline: "Нет связи с программой. Если она закрыта, запустите её снова.",
   },
 };
@@ -356,20 +369,25 @@ function renderRows() {
   }
 }
 
+let historyKey = "";
 function renderHistory() {
+  $("history-count").textContent = state.history.length ? "(" + state.history.length + ")" : "";
+  // Redraw only when the list changed, so the inner scroll position is kept.
+  const key = JSON.stringify([lang, state.history]);
+  if (key === historyKey) return;
+  historyKey = key;
   const box = $("history");
-  box.replaceChildren();
-  if (!state.history.length) { box.append(el("div", { class: "empty", text: t("history_empty") })); return; }
+  if (!state.history.length) { box.replaceChildren(el("div", { class: "histwrap" }, el("div", { class: "empty", text: t("history_empty") }))); return; }
   const head = el("tr", null, ...[t("h_name"), t("h_gtin"), t("h_sent"), t("h_code")].map((x) => el("th", { text: x })));
   const body = el("tbody");
   for (const h of state.history) {
-    const code = el("td");
+    const code = el("td", { class: "nw" });
     if (h.code) code.append(el("span", { class: "code", text: h.code + " " }), copyButton(h.code));
-    else if (h.rejected) code.append(el("span", { class: "tag stop", text: t("rejected") }), el("div", { class: "reasons", text: h.rejected }));
+    else if (h.rejected) { code.className = ""; code.append(el("span", { class: "tag stop", text: t("rejected") }), el("div", { class: "reasons", text: h.rejected })); }
     else code.append(el("span", { class: "tag wait", text: t("waiting") }));
-    body.append(el("tr", null, el("td", { text: h.name }), el("td", { class: "muted", text: h.gtin }), el("td", { text: when(h.sent_at) || "—" }), code));
+    body.append(el("tr", null, el("td", { text: h.name }), el("td", { class: "muted nw", text: h.gtin }), el("td", { class: "nw", text: when(h.sent_at) || "—" }), code));
   }
-  box.append(el("table", null, el("thead", null, head), body));
+  box.replaceChildren(el("div", { class: "histwrap" }, el("table", null, el("thead", null, head), body)));
 }
 
 function renderButtons() {
@@ -396,11 +414,12 @@ function renderSettings() {
   if (state.settings_problems.length) $("settings-box").open = true;
 }
 
-// The sheet link and the CSV file matter only for their own source; the site needs neither.
+// Each source shows only its own field: the site address, the sheet link or the CSV file.
 function showSourceFields() {
   const mode = [...document.getElementsByName("mode")].find((r) => r.checked)?.value || "site";
   for (const n of document.querySelectorAll(".only-browser")) n.hidden = mode !== "browser";
   for (const n of document.querySelectorAll(".only-file")) n.hidden = mode !== "file";
+  for (const n of document.querySelectorAll(".only-site")) n.hidden = mode !== "site";
 }
 
 function render() {
@@ -447,6 +466,10 @@ $("csv-file").onchange = async (e) => {
   send("upload_csv", { text });
   e.target.value = "";
 };
+
+const histBox = $("history-box");
+histBox.open = localStorage.getItem("mxik-history-open") === "1";
+histBox.ontoggle = () => localStorage.setItem("mxik-history-open", histBox.open ? "1" : "0");
 
 refresh();
 setInterval(refresh, 1000);
