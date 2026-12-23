@@ -156,3 +156,13 @@ def test_tasnif_dates_are_read_in_both_forms():
     assert iso_day("06.12.2026 18:08") == "2026-12-06T18:08"
     assert iso_day("2026-12-06T18:08:00") == "2026-12-06T18:08:00"
     assert iso_day(None) == "" and iso_day("вчера") == ""
+
+
+def test_site_address_moves_from_the_old_server_and_is_tidied(tmp_path):
+    path = tmp_path / "config.json"
+    path.write_text('{"phone": "901234567", "site_url": "https://mxik.95-182-118-199.sslip.io/"}', encoding="utf-8")
+    s = config.load(path)
+    assert s.site_url == config.SITE_URL and s.phone == "901234567"
+    path.write_text('{"site_url": "https://mxik.example.uz"}', encoding="utf-8")
+    assert config.load(path).site_url == "https://mxik.example.uz"  # an address the user chose is kept
+    assert config.update(config.Settings(), {"site_url": " mxik.example.uz/ "}).site_url == "https://mxik.example.uz"

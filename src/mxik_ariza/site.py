@@ -17,7 +17,9 @@ import requests
 from .i18n import tr
 from .sheet import Row
 
-SITE_URL = "https://mxik.95-182-118-199.sslip.io"
+SITE_URL = "https://mxik.87-192-253-214.sslip.io"
+# Addresses the site had before; a saved setting with one of them moves to SITE_URL by itself.
+OLD_SITE_URLS = ("https://mxik.95-182-118-199.sslip.io",)
 # The site's public web key (it is in the site's own page); it only turns a sign-in into a short-lived token.
 FB_KEY = "AIzaSyB6E3zcDW7--9a9rO5AWhu4udb9twmBiBs"
 PUBLISHED = "PUBLISHED"
