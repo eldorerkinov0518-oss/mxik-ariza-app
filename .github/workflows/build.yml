@@ -81,6 +81,7 @@ jobs:
           name: MXIK-ariza-setup
           path: dist/MXIK-ariza-setup.exe
           if-no-files-found: error
+          retention-days: 3
 
       # Every build of main refreshes the release for the current version, so the
       # newest installer is always on the repository's Releases page.
