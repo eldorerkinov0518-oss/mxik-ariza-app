@@ -340,12 +340,18 @@ class App:
     def _lookup(self, gtin: str) -> str | None:
         return find_code_by_gtin(gtin, site=self.settings.site)
 
-    def _check(self, _cmd: dict) -> None:
+    def _check(self, cmd: dict) -> None:
+        """Check the whole list, or only the barcodes in cmd["gtins"] (the others keep their last result)."""
+        only = {str(g) for g in cmd["gtins"] or [] if g} if "gtins" in cmd else None
+        if only is not None and not only:
+            raise SheetError(tr("Qayta tekshirish uchun dori belgilanmagan."))
         problems = self.settings.problems()
         if problems:
             raise SheetError(tr("Avval sozlamalarni to'ldiring: {problems}", problems=" ".join(problems)))
         self._set(message=tr("Jadval o'qilmoqda…"))
         rows = self._rows()
+        if only is not None:
+            rows = [r for r in rows if r.gtin in only]
         shared_note = self._pull_shared() if self.settings.sheet_mode == "site" else ""
         if self.form is not None and self.form.is_logged_in():
             self._set(message=tr("Tasnif'dagi arizalar holati o'qilmoqda…"))
@@ -383,11 +389,13 @@ class App:
                 if str(e) not in shared_note:  # the same «no access» note once, not twice
                     shared_note += " " + str(e)
         with self._lock:
-            self.results = results
+            self.results = results if only is None else _merge(self.results, results, only)
         ready = sum(r.status is Status.READY for r in results)
         warned = sum(r.status is Status.WARNING for r in results)
+        # The shown time is that of the last full check: the rows left out were not looked at now.
+        when = {"checked_at": datetime.now().strftime("%d.%m.%Y %H:%M")} if only is None else {}
         self._set(
-            checked_at=datetime.now().strftime("%d.%m.%Y %H:%M"),
+            **when,
             message=tr(
                 "Tekshirildi: {total} qator, {ready} tasi tayyor, {warned} tasi ogohlantirish bilan.",
                 total=len(results),
@@ -598,6 +606,20 @@ class App:
             )
             + note
         )
+
+
+def _merge(old: list[CheckResult], new: list[CheckResult], only: set[str]) -> list[CheckResult]:
+    """Put re-checked rows where they were; a row that left the source list is dropped."""
+    fresh: dict[str, list[CheckResult]] = {}
+    for r in new:
+        fresh.setdefault(r.row.gtin, []).append(r)
+    out: list[CheckResult] = []
+    for r in old:
+        if r.row.gtin in only:
+            out.extend(fresh.pop(r.row.gtin, []))
+        else:
+            out.append(r)
+    return out + [r for rows in fresh.values() for r in rows]
 
 
 def _core(code: str) -> str:

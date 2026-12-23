@@ -132,6 +132,35 @@ def test_check_apply_and_codes(app, site):
     assert statuses(app)["4780000000011"] == "kod bor"
 
 
+def test_only_the_ticked_rows_are_checked_again(app, site, monkeypatch):
+    ruined = [sheet_line(1, GOOD, pack="№9"), sheet_line(2, OTHER, gtin="4780000000028", pack="№9")]
+    write_sheet(app.sheet_path, ruined)
+    app.handle({"cmd": "check"})
+    assert statuses(app) == {"4780000000011": "to'xtatildi", "4780000000028": "to'xtatildi"}
+    app._set(checked_at="kecha")
+
+    # Both causes are fixed in the source, but only the first row is ticked.
+    write_sheet(app.sheet_path, [sheet_line(1, GOOD), sheet_line(2, OTHER, gtin="4780000000028", pack="№1")])
+    looked_up = []
+    lookup = app._lookup
+    monkeypatch.setattr(app, "_lookup", lambda gtin: looked_up.append(gtin) or lookup(gtin))
+    app.handle({"cmd": "check", "gtins": ["4780000000011"]})
+    snap = app.snapshot()
+    assert snap["error"] == "" and looked_up == ["4780000000011"]
+    assert [(r["gtin"], r["status"]) for r in snap["rows"]] == [
+        ("4780000000011", "tayyor"),
+        ("4780000000028", "to'xtatildi"),
+    ]
+    assert snap["checked_at"] == "kecha"  # the time of the full check stays
+
+    app.handle({"cmd": "check", "gtins": []})
+    assert "belgilanmagan" in app.snapshot()["error"] and len(app.snapshot()["rows"]) == 2
+
+    write_sheet(app.sheet_path, [sheet_line(1, GOOD)])  # the second product left the list
+    app.handle({"cmd": "check", "gtins": ["4780000000028"]})
+    assert statuses(app) == {"4780000000011": "tayyor"}
+
+
 def test_warning_row_is_sent_as_written_only_when_the_user_ticks_it(app, site, browser):
     typo = "Тестамин раствор для иньекций 100 мг/5 мл №5"
     write_sheet(app.sheet_path, [sheet_line(1, typo)])
@@ -608,3 +637,32 @@ def test_post_from_another_thread_reaches_the_loop(app):
     threading.Timer(0.8, app.quit_flag.set).start()
     app.loop()
     assert app.settings.unit == "штук (доза)"
+
+
+def test_panel_ticks_rows_to_check_again(app, browser):
+    ruined = [sheet_line(1, GOOD, pack="№9"), sheet_line(2, OTHER, gtin="4780000000028", pack="№9")]
+    write_sheet(app.sheet_path, ruined)
+    app.handle({"cmd": "check"})
+    server = PanelServer(app).start()
+    context = browser.new_context()
+    page = context.new_page()
+    errors = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    try:
+        page.goto(server.url)
+        button = page.locator("#btn-recheck")
+        button.wait_for()
+        assert button.is_disabled() and page.locator("#btn-apply").count() == 0  # nothing is ticked for the user
+        page.locator("#tick-all").check()
+        assert button.inner_text() == "Belgilanganlarni tekshirish (2)"
+        page.locator('.it[data-gtin="4780000000028"] input').uncheck()
+        assert page.locator("#tick-all").evaluate("e => e.indeterminate")
+        page.wait_for_timeout(1300)  # the page redraws itself every second; the tick must stay
+        assert button.inner_text() == "Belgilanganlarni tekshirish (1)"
+        with page.expect_response("**/api/cmd"):
+            button.click()
+        assert app.commands.get(timeout=5) == {"cmd": "check", "gtins": ["4780000000011"]}
+        assert errors == []
+    finally:
+        context.close()
+        server.stop()

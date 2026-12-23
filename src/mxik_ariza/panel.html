@@ -72,6 +72,7 @@
   .items { max-height:calc(100vh - 330px); overflow:auto; }
   .it { display:flex; gap:10px; padding:11px 12px; border-bottom:1px solid var(--line); cursor:pointer; align-items:flex-start; }
   .it:hover { background:var(--soft); }
+  .it.all { color:var(--muted); font-size:13px; font-weight:600; padding:8px 12px; }
   .it.on { background:var(--accent-soft); box-shadow:inset 4px 0 0 var(--b1); }
   .it.cur .n::after { content:" ⏳"; }
   .it .n { font-weight:600; font-size:14px; line-height:1.3; }
@@ -162,7 +163,7 @@ const FIELDS = ["phone", "ru_root", "site_url", "spreadsheet_id", "unit", "group
 const $ = (id) => document.getElementById(id);
 const T = {
   uz: {
-    btn_check: "1. Tekshirish", btn_apply: "2. Ariza berish", btn_codes: "3. Kodlarni yangilash", btn_stop: "To'xtatish",
+    btn_check: "1. Tekshirish", btn_apply: "2. Ariza berish", btn_recheck: "Belgilanganlarni tekshirish", all: "Hammasini belgilash", btn_codes: "3. Kodlarni yangilash", btn_stop: "To'xtatish",
     login_yes: "tasnif.soliq.uz: kirilgan", login_no: "tasnif.soliq.uz: kirilmagan", other_lang: "Русский",
     last_check: "Oxirgi tekshiruv: ", ready: "Tayyor.",
     empty_before: "Ro'yxatni ko'rish uchun «1. Tekshirish»ni bosing.", empty_none: "Kod kutayotgan dori yo'q.",
@@ -176,7 +177,7 @@ const T = {
     d_noimg: "RU rasmi tayyorlanmagan",
     warn_hint: "Belgilasangiz, ariza shu nom bilan, o'zgarishsiz yuboriladi.",
     apply_hint: "Tasnif sayti ochiladi, faqat rasmdagi belgilarni yozish qoladi.",
-    fix_hint: "Sababini saytda yoki jadvalda tuzatib, «1. Tekshirish»ni qayta bosing.",
+    fix_hint: "Sababini saytda yoki jadvalda tuzating, dorini chapda belgilab, «Belgilanganlarni tekshirish»ni bosing.",
     sent_title: "Ariza yuborilgan: ", sent_hint: "Javob kelganini bilish uchun «3. Kodlarni yangilash»ni bosing.",
     reopen: "Rad etildi — qayta yuborish", reopen_hint: "Tasnif arizani rad etgan bo'lsa bosing. Dastur buni «3. Kodlarni yangilash»da o'zi ham tekshiradi (tasnif.soliq.uz'ga kirilgan bo'lsa).",
     rejected: "rad etildi",
@@ -191,7 +192,7 @@ const T = {
     offline: "Dastur bilan aloqa yo'q. Dastur yopilgan bo'lsa, uni qayta ishga tushiring.",
   },
   ru: {
-    btn_check: "1. Проверить", btn_apply: "2. Подать заявку", btn_codes: "3. Обновить коды", btn_stop: "Остановить",
+    btn_check: "1. Проверить", btn_apply: "2. Подать заявку", btn_recheck: "Проверить выбранные", all: "Выбрать все", btn_codes: "3. Обновить коды", btn_stop: "Остановить",
     login_yes: "tasnif.soliq.uz: вход выполнен", login_no: "tasnif.soliq.uz: вход не выполнен", other_lang: "O'zbekcha",
     last_check: "Последняя проверка: ", ready: "Готово к работе.",
     empty_before: "Чтобы увидеть список, нажмите «1. Проверить».", empty_none: "Нет препаратов, ожидающих код.",
@@ -205,7 +206,7 @@ const T = {
     d_noimg: "Изображение РУ не подготовлено",
     warn_hint: "Если отметить, заявка уйдёт с этим названием, без изменений.",
     apply_hint: "Откроется сайт Тасниф, останется ввести символы с картинки.",
-    fix_hint: "Исправьте причину на сайте или в таблице и снова нажмите «1. Проверить».",
+    fix_hint: "Исправьте причину на сайте или в таблице, отметьте препарат слева и нажмите «Проверить выбранные».",
     sent_title: "Заявка отправлена: ", sent_hint: "Чтобы узнать, пришёл ли ответ, нажмите «3. Обновить коды».",
     reopen: "Отказано — подать снова", reopen_hint: "Нажмите, если Тасниф отклонил заявку. Программа и сама проверяет это при «3. Обновить коды» (если выполнен вход в tasnif.soliq.uz).",
     rejected: "отказано",
@@ -230,6 +231,7 @@ let lang = "ru";
 const t = (key) => T[lang][key];
 let state = null, settingsLoaded = false, tab = null, picked = null, drawnKey = "";
 const checked = new Set();          // barcodes ticked for application
+const recheck = new Set();          // barcodes ticked in the «fix» tab to be checked again
 const seenReady = new Set();        // barcodes already offered, so new ready rows get ticked once
 
 // All text from the sheet or the site is inserted with textContent, never as HTML.
@@ -271,6 +273,8 @@ function syncChecks() {
     if (ready && !seenReady.has(r.gtin)) { seenReady.add(r.gtin); checked.add(r.gtin); }
     if (!ready && !warned) checked.delete(r.gtin);
   }
+  const fixable = new Set(state.rows.filter((r) => tabOf(r) === "fix").map((r) => r.gtin));
+  for (const g of recheck) if (!fixable.has(g)) recheck.delete(g);
 }
 
 function renderList() {
@@ -287,11 +291,19 @@ function renderList() {
   }));
   const items = el("div", { class: "items" });
   if (!rows.length) items.append(el("div", { class: "hint", text: t("empty_tab"), style: "padding:14px" }));
+  const fix = tab === "fix";
+  const ticked = fix ? recheck : checked;
+  const fixCodes = fix ? [...new Set(rows.map((r) => r.gtin).filter(Boolean))] : [];
+  if (fixCodes.length) {
+    const all = el("input", { type: "checkbox", id: "tick-all", disabled: state.busy });
+    all.onchange = () => { for (const g of fixCodes) if (all.checked) recheck.add(g); else recheck.delete(g); render(); };
+    items.append(el("label", { class: "it all" }, all, el("div", { text: t("all") })));
+  }
   for (const r of rows) {
-    const can = r.status === "tayyor" || r.status === "ogohlantirish";
-    const tick = el("input", { type: "checkbox", checked: checked.has(r.gtin), disabled: !can || state.busy });
+    const can = fix ? !!r.gtin : r.status === "tayyor" || r.status === "ogohlantirish";
+    const tick = el("input", { type: "checkbox", checked: ticked.has(r.gtin), disabled: !can || state.busy });
     tick.onclick = (e) => e.stopPropagation();
-    tick.onchange = () => { if (tick.checked) checked.add(r.gtin); else checked.delete(r.gtin); renderButtons(); };
+    tick.onchange = () => { if (tick.checked) ticked.add(r.gtin); else ticked.delete(r.gtin); renderButtons(); };
     const g = el("div", { class: "g", text: r.gtin });
     if (r.status === "ogohlantirish") g.append(" · ", el("span", { class: "w", text: "⚠ " + t("warn_short") }));
     const item = el("div", { class: "it" + (r.gtin === picked ? " on" : "") + (r.gtin === state.current ? " cur" : "") },
@@ -300,9 +312,9 @@ function renderList() {
     item.onclick = () => { picked = r.gtin; render(); };
     items.append(item);
   }
-  const apply = el("button", { id: "btn-apply" });
-  apply.onclick = () => { if (checked.size) send("apply", { gtins: [...checked] }); };
-  return el("div", { class: "list" }, tabs, items, el("div", { class: "listfoot" }, apply));
+  const action = el("button", { id: fix ? "btn-recheck" : "btn-apply" });
+  action.onclick = () => { if (ticked.size) send(fix ? "check" : "apply", { gtins: [...ticked] }); };
+  return el("div", { class: "list" }, tabs, items, el("div", { class: "listfoot" }, action));
 }
 
 function line(label, value) { return [el("span", { text: label }), el("b", { text: value || "—" })]; }
@@ -360,7 +372,7 @@ function renderRows() {
   }
   syncChecks();
   // Redraw only when something changed, so a picture or a scroll position is not reset every second.
-  const key = JSON.stringify([lang, tab, picked, state.busy, state.current, state.checked_at, state.rows, state.settings, [...checked]]);
+  const key = JSON.stringify([lang, tab, picked, state.busy, state.current, state.checked_at, state.rows, state.settings, [...checked], [...recheck]]);
   if (key !== drawnKey) {
     drawnKey = key;
     const list = renderList();
@@ -398,6 +410,17 @@ function renderButtons() {
   if (apply) {
     apply.disabled = busy || checked.size === 0;
     apply.textContent = t("btn_apply") + (checked.size ? " (" + checked.size + ")" : "");
+  }
+  const again = $("btn-recheck");
+  if (again) {
+    again.disabled = busy || recheck.size === 0;
+    again.textContent = t("btn_recheck") + (recheck.size ? " (" + recheck.size + ")" : "");
+  }
+  const all = $("tick-all");
+  if (all) {
+    const n = new Set(state.rows.filter((r) => tabOf(r) === "fix" && r.gtin).map((r) => r.gtin)).size;
+    all.checked = recheck.size === n;
+    all.indeterminate = recheck.size > 0 && recheck.size < n;
   }
   $("btn-stop").hidden = !busy;
 }

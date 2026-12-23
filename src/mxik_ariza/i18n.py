@@ -127,6 +127,7 @@ RU = {
     "Saytga kirib bo'lmadi.": "Не удалось войти на сайт.",
     "{n}/{total}: {name} — captchani yozing va «Отправить»ni bosing.": "{n}/{total}: {name} — введите символы с картинки и нажмите «Отправить».",
     "Sayt arizani qabul qilmadi ({text}). Captchani yangilab, qayta urinib ko'ring. {waiting}": "Сайт не принял заявку ({text}). Обновите картинку и попробуйте ещё раз. {waiting}",
+    "Qayta tekshirish uchun dori belgilanmagan.": "Не выбраны препараты для повторной проверки.",
     "Yuborilgan arizalar: {sent} ta.": "Отправлено заявок: {sent}.",
     " To'xtatildi.": " Остановлено.",
     "Kod qidirilmoqda: {n}/{total}…": "Идёт поиск кода: {n}/{total}…",

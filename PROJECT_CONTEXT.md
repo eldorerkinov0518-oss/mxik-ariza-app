@@ -50,6 +50,7 @@ dasturchi emas.
 | 2026-12-21 | RU papkada topilmasa, mahsulotning Asl Belgisi kartasidagi «РУ / Регистрационное удостоверение» hujjati olinadi (sayt serveri `/asl/cards/<gtin>.json` → `/asl/file/<name>`, foydalanuvchining saytdagi kirishi bilan). Yo'riqnoma hech qachon RU deb olinmaydi; ikkita o'xshash hujjat bo'lsa taxmin qilinmaydi, hujjatlar ro'yxati ko'rsatiladi | Eldor |
 | 2026-12-21 | Firebase qoidasida Asl ro'yxati `settings/aslUsers` dan o'qiladi (sayt ro'yxatni shu yerda saqlaydi; avvalgi faylda `aslUsers` deb xato yozilgan edi). Bazaga yozish xatosi sababi bilan ko'rsatiladi | Claude |
 | 2026-12-23 | Server hujumdan keyin mxik bayan sayti yangi manzilda (`mxik.87-192-253-214.sslip.io`, hali yakuniy emas). Manzil Sozlamalarda o'zgartiriladi («Сайт» manbasi tanlanganda); eski manzil saqlangan sozlama o'zi yangisiga o'tadi. Yuborilgan arizalar ro'yxati yig'iladigan, ixcham va ichida aylanadigan bo'ldi (v0.3.5) | Eldor |
+| 2026-12-23 | «Tuzatish» bo'limida dorilarni belgilab, faqat ularni qayta tekshirish («Belgilanganlarni tekshirish»). Qolgan qatorlar oldingi natijasi bilan qoladi, «Oxirgi tekshiruv» vaqti faqat to'liq tekshiruvda yangilanadi | Eldor |
 | 2026-12-06 | Captchani dastur yozmaydi (so'ralgan, rad etilgan: 1-qoida) | Claude |
 | 2026-12-06 | «Единица измерения» hamma dori uchun «штук (ампула)» (sozlamada o'zgartiriladi) | Claude, tasdiq kutilmoqda |
 
